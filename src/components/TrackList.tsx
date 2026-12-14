@@ -1,5 +1,5 @@
 import { Download, Heart, MoreHorizontal, Pause, Play } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtTime } from "../lib/format";
 import { sourceName, type Track } from "../lib/types";
 import { useLibrary } from "../store/library";
@@ -94,6 +94,8 @@ const Row = memo(function Row(p: RowProps) {
   );
 });
 
+const PAGE = 80;
+
 export function TrackList({
   tracks,
   context,
@@ -115,17 +117,40 @@ export function TrackList({
   const compact = useSettings((s) => s.compactRows);
   const likedSet = useMemo(() => new Set(likes.map((l) => l.id)), [likes]);
 
-  const onPlay = (i: number) => usePlayer.getState().playList(tracks, i, context);
-  const onMenu = (e: React.MouseEvent, i: number) => {
+  // Stable handlers keep memoised rows from re-rendering on every parent update.
+  const latest = useRef({ tracks, context, playlistId });
+  latest.current = { tracks, context, playlistId };
+  const onPlay = useCallback((i: number) => {
+    const l = latest.current;
+    usePlayer.getState().playList(l.tracks, i, l.context);
+  }, []);
+  const onMenu = useCallback((e: React.MouseEvent, i: number) => {
     e.preventDefault();
     e.stopPropagation();
-    useUi.getState().openMenu({ x: e.clientX, y: e.clientY, track: tracks[i], playlistId, index: i });
-  };
+    const l = latest.current;
+    useUi.getState().openMenu({ x: e.clientX, y: e.clientY, track: l.tracks[i], playlistId: l.playlistId, index: i });
+  }, []);
+
+  // Long lists (thousands of tracks) are rendered in chunks as you scroll.
+  const [limit, setLimit] = useState(PAGE);
+  // Back to the first chunk only when a different list is shown.
+  useEffect(() => setLimit(PAGE), [context]);
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || limit >= tracks.length) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((n) => n + PAGE);
+    }, { rootMargin: "800px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, tracks.length]);
+  const shown = tracks.length > limit ? tracks.slice(0, limit) : tracks;
 
   if (!tracks.length) return <div className="empty">{emptyText}</div>;
   return (
     <div className={`track-list ${compact ? "compact" : ""} ${showAlbum ? "" : "no-album"}`}>
-      {tracks.map((t, i) => (
+      {shown.map((t, i) => (
         <Row
           key={`${t.id}-${i}`}
           track={t}
@@ -140,6 +165,7 @@ export function TrackList({
           onMenu={onMenu}
         />
       ))}
+      {limit < tracks.length && <div ref={sentinel} className="list-sentinel" />}
     </div>
   );
 }

@@ -66,12 +66,10 @@ h3 { font-size: 15px; font-weight: 700; margin: 24px 0 10px; }
   position: relative;
   isolation: isolate;
 }
+/* Tiny canvas stretched to the window: the upscale itself is the blur, no filter cost. */
 .backdrop {
-  position: fixed; inset: -80px; z-index: -1;
-  background-size: cover; background-position: center;
-  filter: blur(90px) saturate(1.4);
-  opacity: 0.22;
-  transition: background-image 0.6s;
+  position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1;
+  opacity: 0.22; pointer-events: none; image-rendering: auto;
 }
 :root[data-theme="light"] .backdrop { opacity: 0.18; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -200,6 +198,9 @@ h3 { font-size: 15px; font-weight: 700; margin: 24px 0 10px; }
 .track-list.compact .track-row { min-height: 44px; padding: 2px 8px; }
 .track-list.compact .cover { width: 32px !important; height: 32px !important; min-width: 32px !important; }
 .track-row:hover { background: var(--hover); }
+/* Off-screen rows are not laid out or painted (native virtualisation). */
+.track-row { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+.list-sentinel { height: 1px; }
 .track-row.active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .track-row.active .tr-title { color: var(--accent); }
 .track-row.unavailable { opacity: 0.45; }
@@ -250,13 +251,14 @@ h3 { font-size: 15px; font-weight: 700; margin: 24px 0 10px; }
   background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid var(--border);
 }
 .wave-blobs i {
-  position: absolute; width: 360px; height: 360px; border-radius: 50%; filter: blur(70px); opacity: 0.55;
-  background: var(--accent); animation: blob 14s ease-in-out infinite;
+  position: absolute; width: 520px; height: 520px; border-radius: 50%; opacity: 0.55; pointer-events: none;
+  background: radial-gradient(circle, var(--accent) 0%, transparent 65%);
+  will-change: transform;
 }
-.wave-blobs i:nth-child(1) { left: -80px; top: -160px; }
-.wave-blobs i:nth-child(2) { right: 10%; top: -100px; background: #ec4899; animation-delay: -5s; opacity: 0.35; }
-.wave-blobs i:nth-child(3) { right: -120px; bottom: -220px; background: #3b82f6; animation-delay: -9s; opacity: 0.35; }
-.wave-hero.live .wave-blobs i { animation-duration: 5s; }
+.wave-hero.live .wave-blobs i { animation: blob 8s ease-in-out infinite; }
+.wave-blobs i:nth-child(1) { left: -160px; top: -240px; }
+.wave-blobs i:nth-child(2) { right: 5%; top: -200px; background: radial-gradient(circle, #ec4899 0%, transparent 65%); animation-delay: -3s; opacity: 0.35; }
+.wave-blobs i:nth-child(3) { right: -200px; bottom: -300px; background: radial-gradient(circle, #3b82f6 0%, transparent 65%); animation-delay: -5s; opacity: 0.35; }
 @keyframes blob { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(60px, 30px) scale(1.15); } 66% { transform: translate(-40px, 20px) scale(0.9); } }
 .wave-content { position: relative; display: flex; align-items: center; gap: 22px; }
 .wave-content h2 { margin: 0 0 4px; font-size: 26px; }
@@ -291,8 +293,7 @@ h3 { font-size: 15px; font-weight: 700; margin: 24px 0 10px; }
 /* player bar */
 .playerbar {
   grid-column: 1 / -1; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(360px, 1.4fr) minmax(220px, 1fr);
-  align-items: center; gap: 20px; padding: 0 18px; border-top: 1px solid var(--border); background: var(--glass);
-  backdrop-filter: blur(24px);
+  align-items: center; gap: 20px; padding: 0 18px; border-top: 1px solid var(--border); background: var(--card);
 }
 .pb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pb-text { min-width: 0; flex: 1; }
@@ -456,7 +457,7 @@ body.mini, body.mini #root { background: transparent; }
 .m-search input { font-size: 16px; } /* 16px stops iOS zooming on focus */
 .m-nav {
   display: flex; justify-content: space-around; padding: 6px 4px calc(var(--safe-bottom) + 6px);
-  background: var(--glass); backdrop-filter: blur(24px); border-top: 1px solid var(--border);
+  background: var(--card); border-top: 1px solid var(--border);
 }
 .m-tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 4px 0; }
 .m-tab.on { color: var(--accent); }
@@ -471,7 +472,7 @@ body.mini, body.mini #root { background: transparent; }
   background: var(--bg); animation: sheet 0.25s ease-out; overflow: hidden;
 }
 @keyframes sheet { from { transform: translateY(40px); opacity: 0; } }
-.m-sheet-bg { position: absolute; inset: -60px; z-index: -1; background-size: cover; background-position: center; filter: blur(70px) saturate(1.4); opacity: 0.45; }
+.m-sheet-bg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; opacity: 0.45; pointer-events: none; }
 .m-sheet-top { display: flex; align-items: center; justify-content: space-between; }
 .m-sheet-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .m-sheet-main .panel-body { padding: 0; }
@@ -519,3 +520,8 @@ html.mobile .menu-item { padding: 12px; font-size: 15px; }
 html.mobile .lyrics p { font-size: 22px; }
 html.mobile .backdrop { opacity: 0.18; }
 html.mobile, html.mobile body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+
+/* Users who prefer less motion (and weak devices with that setting) get no looping animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}

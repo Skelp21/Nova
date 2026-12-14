@@ -23,6 +23,8 @@ function Mini() {
   useEffect(() => {
     const un = listen<MiniState>("mini:state", (e) => setS(e.payload));
     emit("mini:ready");
+    const bye = () => emit("mini:bye");
+    window.addEventListener("beforeunload", bye);
     return () => {
       un.then((f) => f());
     };
@@ -38,7 +40,13 @@ function Mini() {
             <div className="ellipsis strong">{t?.title ?? "Ничего не играет"}</div>
             <div className="ellipsis muted small">{t?.artist ?? ""}</div>
           </div>
-          <button className="icon-btn small" onClick={() => getCurrentWindow().close()}>
+          <button
+            className="icon-btn small"
+            onClick={async () => {
+              await emit("mini:bye");
+              getCurrentWindow().close();
+            }}
+          >
             <X size={14} />
           </button>
         </div>

@@ -25,7 +25,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLibrary } from "../store/library";
 import { usePlayer } from "../store/player";
 import { useUi, type Route } from "../store/ui";
-import { Cover } from "./Cover";
+import { BlurredCover, Cover } from "./Cover";
 import { Seek } from "./PlayerBar";
 import { LyricsView, Queue } from "./RightPanel";
 import { SourceBadge } from "./TrackList";
@@ -174,7 +174,7 @@ export function NowPlaying() {
         setStartY(null);
       }}
     >
-      {track.cover && <div className="m-sheet-bg" style={{ backgroundImage: `url("${track.cover}")` }} />}
+      {track.cover && <BlurredCover src={track.cover} className="m-sheet-bg" />}
       <div className="m-sheet-top">
         <button className="icon-btn" onClick={close}>
           <ChevronDown size={26} />

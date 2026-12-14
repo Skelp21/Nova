@@ -9,6 +9,7 @@ import { Toasts } from "./components/Toasts";
 import { HomePage } from "./pages/Home";
 import { DownloadsPage, HistoryPage, LibraryHub, LikedPage, PlaylistPage, PlaylistsPage } from "./pages/LibraryPages";
 import { MiniBar, MobileHeader, MobileNav, NowPlaying } from "./components/Mobile";
+import { BlurredCover } from "./components/Cover";
 import { isMobile } from "./lib/platform";
 import { SearchPage } from "./pages/Search";
 import { SettingsPage } from "./pages/Settings";
@@ -44,7 +45,7 @@ function Backdrop() {
   const cover = usePlayer((s) => s.queue[s.index]?.cover);
   const enabled = useSettings((s) => s.coverBackdrop);
   if (!enabled || !cover) return null;
-  return <div className="backdrop" style={{ backgroundImage: `url("${cover}")` }} />;
+  return <BlurredCover src={cover} className="backdrop" />;
 }
 
 export function App() {

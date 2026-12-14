@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { useUi } from "../store/ui";
 
 export function TitleBar() {
-  const { route, go, goBack, goForward, back, forward } = useUi();
+  const route = useUi((s) => s.route);
+  const canBack = useUi((s) => s.back.length > 0);
+  const canForward = useUi((s) => s.forward.length > 0);
+  const { go, goBack, goForward } = useUi.getState();
   const [q, setQ] = useState("");
   const win = getCurrentWindow();
 
@@ -20,10 +23,10 @@ export function TitleBar() {
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="tb-nav">
-        <button className="icon-btn" disabled={!back.length} onClick={goBack} title="Назад">
+        <button className="icon-btn" disabled={!canBack} onClick={goBack} title="Назад">
           <ChevronLeft size={18} />
         </button>
-        <button className="icon-btn" disabled={!forward.length} onClick={goForward} title="Вперёд">
+        <button className="icon-btn" disabled={!canForward} onClick={goForward} title="Вперёд">
           <ChevronRight size={18} />
         </button>
       </div>

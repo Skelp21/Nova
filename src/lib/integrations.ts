@@ -82,7 +82,12 @@ function discordPresence() {
 }
 
 function miniplayerSync() {
+  // Only talk to the mini player while it is open, and at most ~2x per second.
+  let open = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = "";
   const send = () => {
+    if (!open) return;
     const s = usePlayer.getState();
     const t = s.current();
     const state: MiniState = {
@@ -92,11 +97,28 @@ function miniplayerSync() {
       duration: s.duration,
       liked: !!t && useLibrary.getState().likes.some((x) => x.id === t.id),
     };
+    const key = `${t?.id}|${state.playing}|${Math.floor(state.position)}|${state.duration}|${state.liked}`;
+    if (key === last) return;
+    last = key;
     emit("mini:state", state).catch(() => {});
   };
-  usePlayer.subscribe(send);
-  useLibrary.subscribe((s, p) => s.likes !== p.likes && send());
-  listen("mini:ready", send);
+  const schedule = () => {
+    if (!open || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      send();
+    }, 500);
+  };
+  usePlayer.subscribe(schedule);
+  useLibrary.subscribe((s, p) => s.likes !== p.likes && schedule());
+  listen("mini:ready", () => {
+    open = true;
+    last = "";
+    send();
+  });
+  listen("mini:bye", () => {
+    open = false;
+  });
   listen<MiniCmd>("mini:cmd", ({ payload }) => {
     const p = usePlayer.getState();
     if (payload === "toggle") p.toggle();

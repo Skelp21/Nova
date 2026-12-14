@@ -107,7 +107,8 @@ export function PlayerBar() {
   const downloaded = useLibrary((s) => !!track && !!s.downloads[track.id]);
   const rate = useSettings((s) => s.rate);
   const eqOn = useSettings((s) => s.eq.enabled);
-  const { rightPanel, togglePanel, openModal } = useUi();
+  const rightPanel = useUi((s) => s.rightPanel);
+  const { togglePanel, openModal } = useUi.getState();
   const [rateOpen, setRateOpen] = useState(false);
   const p = usePlayer.getState;
 
