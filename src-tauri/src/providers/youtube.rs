@@ -204,6 +204,14 @@ pub async fn radio(video_id: &str) -> Result<Vec<Track>, String> {
 /// because YouTube sometimes returns links that then answer 403.
 pub async fn stream(video_id: &str) -> Result<RawStream, String> {
     let mut errors = Vec::new();
+    // Android: NewPipeExtractor (Kotlin plugin) — the most reliable way on phones.
+    #[cfg(target_os = "android")]
+    {
+        match crate::android_yt::resolve(video_id).await {
+            Ok(s) => return Ok(s),
+            Err(e) => errors.push(e),
+        }
+    }
     #[cfg(desktop)]
     {
         match stream_ytdlp(video_id).await {

@@ -1,4 +1,6 @@
 mod accounts;
+#[cfg(target_os = "android")]
+mod android_yt;
 #[cfg(desktop)]
 mod discord;
 mod downloads;
@@ -26,12 +28,47 @@ async fn search(source: String, query: String, limit: Option<usize>) -> Result<V
     providers::search(&source, &query, limit.unwrap_or(30)).await
 }
 
+/// Resolved streams, so replays, seeks and the pre-fetched next track don't
+/// run yt-dlp / NewPipe again. Links from YouTube live ~6 h; we keep them 1 h.
+static STREAM_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (std::time::Instant, model::RawStream)>>> =
+    std::sync::Mutex::new(None);
+const STREAM_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+fn cache_get(id: &str) -> Option<model::RawStream> {
+    let g = STREAM_CACHE.lock().ok()?;
+    let (at, raw) = g.as_ref()?.get(id)?;
+    (at.elapsed() < STREAM_TTL).then(|| raw.clone())
+}
+
+fn cache_put(id: &str, raw: &model::RawStream) {
+    if let Ok(mut g) = STREAM_CACHE.lock() {
+        let map = g.get_or_insert_with(Default::default);
+        map.retain(|_, (at, _)| at.elapsed() < STREAM_TTL);
+        map.insert(id.to_string(), (std::time::Instant::now(), raw.clone()));
+    }
+}
+
+fn cache_drop(id: &str) {
+    if let Ok(mut g) = STREAM_CACHE.lock() {
+        if let Some(map) = g.as_mut() {
+            map.remove(id);
+        }
+    }
+}
+
+/// `fresh: true` skips the cache (used after a link stopped working).
 #[tauri::command]
-async fn resolve_stream(track: Track, local_path: Option<String>) -> Result<StreamInfo, String> {
+async fn resolve_stream(track: Track, local_path: Option<String>, fresh: Option<bool>) -> Result<StreamInfo, String> {
     if let Some(p) = local_path.filter(|p| std::path::Path::new(p).exists()) {
         return Ok(proxy::local_file(&p));
     }
+    if fresh.unwrap_or(false) {
+        cache_drop(&track.id);
+    } else if let Some(raw) = cache_get(&track.id) {
+        return Ok(proxy::proxied(&raw));
+    }
     let raw = providers::stream(&track).await?;
+    cache_put(&track.id, &raw);
     Ok(proxy::proxied(&raw))
 }
 
@@ -300,11 +337,24 @@ async fn open_miniplayer(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Registers the Android NewPipe plugin (no-op elsewhere).
+fn yt_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    #[cfg(target_os = "android")]
+    {
+        android_yt::init()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::plugin::Builder::new("ytresolver").build()
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(yt_plugin())
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let data = app.path().app_data_dir()?;

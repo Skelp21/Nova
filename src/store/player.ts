@@ -90,11 +90,22 @@ async function playAlternative(failed: Track): Promise<boolean> {
 }
 
 /** Shared failure path: try another service, otherwise report and skip. */
+/** Tracks already re-fetched once after a failure (links expire after a few hours). */
+const refreshed = new Set<string>();
+
 async function onTrackFailed(track: Track, reason: string) {
   if (handlingError) return;
   handlingError = true;
   try {
     usePlayer.setState({ loading: true, playing: false });
+    // 1) Same track, fresh link: fixes "paused for long, then play" and one-off glitches.
+    if (!refreshed.has(track.id) && !useLibrary.getState().downloads[track.id]) {
+      refreshed.add(track.id);
+      const at = engine.el.currentTime || usePlayer.getState().position;
+      handlingError = false;
+      await loadCurrent(true, at > 1 ? at : 0, true);
+      return;
+    }
     if (await playAlternative(track)) return;
     usePlayer.setState({ loading: false });
     toast(`«${track.title}» не играет: ${reason}`, "error");
@@ -297,7 +308,7 @@ async function maybeExtendWave() {
   }
 }
 
-async function loadCurrent(autoplay: boolean, startAt = 0) {
+async function loadCurrent(autoplay: boolean, startAt = 0, fresh = false) {
   const track = usePlayer.getState().current();
   if (!track) return;
   const token = ++loadToken;
@@ -305,7 +316,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0) {
   engine.pause();
   try {
     const local = useLibrary.getState().downloads[track.id]?.path;
-    const stream = await api.resolveStream(track, local);
+    const stream = await api.resolveStream(track, local, fresh);
     if (token !== loadToken) return; // user switched track meanwhile
     engine.load(stream);
     if (startAt > 0) engine.seek(startAt);
@@ -333,6 +344,21 @@ async function loadCurrent(autoplay: boolean, startAt = 0) {
     await onTrackFailed(track, errText(e));
   }
   maybeExtendWave();
+}
+
+/** Resolves the next track's stream in the background so switching is instant. */
+let prefetchedId = "";
+function prefetchNext() {
+  const { queue, index } = usePlayer.getState();
+  const next = queue[index + 1];
+  if (!next || next.unavailable || next.id === prefetchedId) return;
+  prefetchedId = next.id;
+  if (useLibrary.getState().downloads[next.id]) return;
+  setTimeout(() => {
+    api.resolveStream(next).catch(() => {
+      prefetchedId = ""; // try again next time
+    });
+  }, 3000);
 }
 
 /** Wires the audio element to the store. Call once in the main window. */
@@ -369,6 +395,9 @@ export function bindEngine() {
     clearTimeout(startTimer);
     failStreak = 0;
     usePlayer.setState({ loading: false, playing: true });
+    const cur = usePlayer.getState().current();
+    if (cur) refreshed.delete(cur.id); // it works now: allow another refresh later
+    prefetchNext();
   });
   el.addEventListener("canplay", () => usePlayer.setState({ loading: false }));
   el.addEventListener("ended", () => usePlayer.getState().next(true));
