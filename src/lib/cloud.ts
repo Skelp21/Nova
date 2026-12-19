@@ -23,14 +23,23 @@ export interface RemoteLibrary {
 
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 
-/** Built-in project from .env, or one entered in Settings. */
+/**
+ * Yarvi's own free Supabase project. The anon key is public by design: what each user
+ * can read or change is limited by row-level security on the server.
+ * A .env value overrides it (for a self-hosted copy).
+ */
+const BUILTIN_URL = "https://xirqdzmocftnayhnmjjh.supabase.co";
+const BUILTIN_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhpcnFkem1vY2Z0bmF5aG5tampoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3MTI3NDAsImV4cCI6MjExMzI4ODc0MH0.He4N_F21E_ZdqW63M9twaHKCGRCwKqCyjAoUgw9nPJA";
+
+/** Built-in project (no setup needed). */
 export function cloudConfig(): CloudConfig | null {
-  const url = normalizeUrl(env.VITE_SUPABASE_URL || localStorage.getItem("nota-cloud-url") || "");
-  const anonKey = (env.VITE_SUPABASE_ANON_KEY || localStorage.getItem("nota-cloud-key") || "").trim();
+  const url = normalizeUrl(env.VITE_SUPABASE_URL || BUILTIN_URL);
+  const anonKey = (env.VITE_SUPABASE_ANON_KEY || BUILTIN_KEY).trim();
   return url && anonKey ? { url, anonKey } : null;
 }
 
-export const cloudBuiltIn = () => !!(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY);
+export const cloudBuiltIn = () => true;
 
 /**
  * Accepts whatever the user pasted and returns "https://<ref>.supabase.co":
