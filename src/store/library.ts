@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, errText } from "../lib/api";
 import { uid } from "../lib/format";
+import { setRecentProvider } from "../lib/shuffle";
 import type { DownloadEntry, HistoryEntry, Playlist, Track } from "../lib/types";
 import { toast, useUi } from "./ui";
 import { useSettings } from "./settings";
@@ -207,3 +208,6 @@ useLibrary.subscribe((s, prev) => {
     api.librarySave({ likes, dislikes, playlists, history, downloads }).catch((e) => toast(errText(e), "error"));
   }, 600);
 });
+
+// Smart shuffle pushes recently heard songs to the end.
+setRecentProvider(() => new Set(useLibrary.getState().history.slice(0, 40).map((h) => h.track.id)));

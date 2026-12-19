@@ -4,6 +4,7 @@ mod android_yt;
 #[cfg(desktop)]
 mod discord;
 mod downloads;
+mod genres;
 mod http;
 mod model;
 mod providers;
@@ -54,6 +55,12 @@ fn cache_drop(id: &str) {
             map.remove(id);
         }
     }
+}
+
+/// Genres for a batch of tracks (id -> genre name, "" if not found).
+#[tauri::command]
+async fn track_genres(items: Vec<genres::GenreQuery>) -> std::collections::HashMap<String, String> {
+    genres::lookup(items).await
 }
 
 /// Wi-Fi <-> mobile switch: cached links are bound to the old IP, drop them all.
@@ -387,6 +394,7 @@ pub fn run() {
             search,
             resolve_stream,
             network_changed,
+            track_genres,
             radio,
             lyrics,
             spotify_import,

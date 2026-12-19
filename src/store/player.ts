@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api, errText } from "../lib/api";
 import { engine } from "../lib/audio";
-import { shuffleArray } from "../lib/format";
+import { smartShuffle } from "../lib/shuffle";
 import { sourceName, type Source, type Track } from "../lib/types";
 import { best } from "../lib/importer";
 import { useLibrary } from "./library";
@@ -145,7 +145,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     let unshuffled: Track[] | null = null;
     if (get().shuffle) {
       unshuffled = queue;
-      queue = [first, ...shuffleArray(queue.filter((t) => t !== first))];
+      queue = [first, ...smartShuffle(queue.filter((t) => t !== first))];
       index = 0;
     }
     set({ queue, index, unshuffled, context, wave: false });
@@ -216,6 +216,8 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       set({ index: index + 1 });
       loadCurrent(true);
     } else if (repeat === "all" && queue.length) {
+      // new random order for every lap when shuffle is on
+      if (get().shuffle && queue.length > 2) set({ queue: smartShuffle(queue) });
       set({ index: 0 });
       loadCurrent(true);
     } else if (auto) {
@@ -244,7 +246,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     const { shuffle, queue, index, unshuffled } = get();
     const cur = queue[index];
     if (!shuffle) {
-      const rest = shuffleArray(queue.filter((_, i) => i !== index));
+      const rest = smartShuffle(queue.filter((_, i) => i !== index));
       set({ shuffle: true, unshuffled: queue, queue: cur ? [cur, ...rest] : rest, index: cur ? 0 : -1 });
     } else {
       const base = unshuffled ?? queue;

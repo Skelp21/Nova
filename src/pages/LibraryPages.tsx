@@ -1,5 +1,5 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ChevronRight, Download, FolderOpen, Heart, History, Import, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronRight, Download, FolderOpen, Heart, History, Import, Link2, Pencil, Plus, RefreshCw, Shuffle, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { LINK_NAMES, refreshPlaylist } from "../lib/playlistRefresh";
 import type { Playlist } from "../lib/types";
@@ -82,6 +82,9 @@ export function PlaylistsPage({ embedded }: { embedded?: boolean } = {}) {
       <div className="page-head">
         {embedded ? <h2>Плейлисты</h2> : <h1>Плейлисты</h1>}
         <div className="row gap">
+          <button className="btn ghost" title="Собрать один перемешанный плейлист из нескольких" onClick={() => openModal({ type: "mix" })}>
+            <Shuffle size={16} /> Микс
+          </button>
           <button className="btn ghost" onClick={() => openModal({ type: "import" })}>
             <Import size={16} /> Импорт
           </button>

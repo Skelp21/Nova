@@ -1,9 +1,12 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Loader2, Plus, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Check, Heart, Loader2, Play, Plus, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errText } from "../lib/api";
 import { EQ_FREQS, EQ_PRESETS } from "../lib/audio";
-import { fmtTime } from "../lib/format";
+import { fmtTime, normKey } from "../lib/format";
+import { smartShuffle } from "../lib/shuffle";
+import { genreCounts, genreOf, useGenres } from "../store/genres";
+import { usePlayer } from "../store/player";
 import { matchAll } from "../lib/importer";
 import { attachLink, detectKind, linkFromMatch, linkFromTracks, LINK_NAMES, refreshPlaylist } from "../lib/playlistRefresh";
 import { SOURCES, sourceName, type Source } from "../lib/types";
@@ -433,6 +436,150 @@ function TrackInfo({ track }: { track: import("../lib/types").Track }) {
   );
 }
 
+const LIKES = "__likes__";
+const COUNTS: [number, string][] = [
+  [0, "Все"],
+  [30, "30"],
+  [50, "50"],
+  [100, "100"],
+  [200, "200"],
+];
+
+/** "Микс": several playlists (and/or liked) -> one shuffled set, optionally by genre. */
+function MixModal() {
+  const playlists = useLibrary((s) => s.playlists);
+  const likes = useLibrary((s) => s.likes);
+  const raw = useGenres((s) => s.raw);
+  const pending = useGenres((s) => s.pending);
+  const close = useUi((s) => s.closeModal);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [genres, setGenres] = useState<Set<string>>(new Set());
+  const [count, setCount] = useState(0);
+  const [name, setName] = useState(`Микс ${new Date().toLocaleDateString("ru-RU")}`);
+
+  const sources = useMemo(
+    () => [
+      ...(likes.length ? [{ id: LIKES, name: "Мне нравится", tracks: likes }] : []),
+      ...playlists.map((p) => ({ id: p.id, name: p.name, tracks: p.tracks })),
+    ],
+    [likes, playlists],
+  );
+
+  // all tracks from the chosen sources, without duplicates
+  const pool = useMemo(() => {
+    const seen = new Set<string>();
+    const out: import("../lib/types").Track[] = [];
+    for (const src of sources) {
+      if (!picked.has(src.id)) continue;
+      for (const t of src.tracks) {
+        const k = normKey(t.artist, t.title);
+        if (t.unavailable || seen.has(k)) continue;
+        seen.add(k);
+        out.push(t);
+      }
+    }
+    return out;
+  }, [sources, picked]);
+
+  useEffect(() => {
+    if (pool.length) useGenres.getState().ensure(pool);
+  }, [pool]);
+
+  const counts = useMemo(() => genreCounts(pool, raw), [pool, raw]);
+  const matching = useMemo(() => (genres.size ? pool.filter((t) => genres.has(genreOf(t, raw))) : pool), [pool, genres, raw]);
+
+  const build = () => {
+    const mixed = smartShuffle(matching);
+    return count ? mixed.slice(0, count) : mixed;
+  };
+  const toggle = (set: Set<string>, v: string) => {
+    const n = new Set(set);
+    if (n.has(v)) n.delete(v);
+    else n.add(v);
+    return n;
+  };
+
+  return (
+    <Shell title="Собрать микс" wide>
+      <div className="muted small">Выберите плейлисты — треки из них перемешаются в один микс без повторов.</div>
+      <div className="pick-list mix-list">
+        {sources.map((src) => (
+          <button key={src.id} className={`pick-item ${picked.has(src.id) ? "picked" : ""}`} onClick={() => setPicked(toggle(picked, src.id))}>
+            {src.id === LIKES ? (
+              <div className="cover cover-empty" style={{ width: 40, height: 40, borderRadius: 8 }}>
+                <Heart size={18} />
+              </div>
+            ) : (
+              <Mosaic covers={src.tracks.map((t) => t.cover)} size={40} />
+            )}
+            <div className="grow ellipsis">
+              <div>{src.name}</div>
+              <div className="muted small">{src.tracks.length} тр.</div>
+            </div>
+            <span className={`mix-check ${picked.has(src.id) ? "on" : ""}`}>{picked.has(src.id) && <Check size={14} />}</span>
+          </button>
+        ))}
+        {!sources.length && <div className="empty">Пока нет плейлистов</div>}
+      </div>
+
+      {pool.length > 0 && (
+        <>
+          <div className="row gap wrap">
+            <span className="muted small">Жанры:</span>
+            {pending > 0 && <span className="muted small">определяю…</span>}
+          </div>
+          <div className="genre-chips">
+            <button className={`chip ${genres.size ? "" : "on"}`} onClick={() => setGenres(new Set())}>
+              Любые
+            </button>
+            {counts.map(([g, n]) => (
+              <button key={g} className={`chip ${genres.has(g) ? "on" : ""}`} onClick={() => setGenres(toggle(genres, g))}>
+                {g} <span className="chip-n">{n}</span>
+              </button>
+            ))}
+          </div>
+          <div className="row gap wrap">
+            <span className="muted small">Сколько треков:</span>
+            {COUNTS.map(([n, label]) => (
+              <button key={n} className={`chip ${count === n ? "on" : ""}`} onClick={() => setCount(n)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Название микса" />
+        </>
+      )}
+
+      <div className="modal-actions">
+        <span className="muted small grow">{pool.length ? `Подходит треков: ${matching.length}` : ""}</span>
+        <button
+          className="btn ghost"
+          disabled={!matching.length}
+          onClick={() => {
+            const id = useLibrary.getState().createPlaylist(name.trim() || "Микс", build(), "микса");
+            close();
+            toast("Микс сохранён как плейлист", "success");
+            useUi.getState().go({ name: "playlist", id });
+          }}
+        >
+          Сохранить плейлист
+        </button>
+        <button
+          className="btn primary"
+          disabled={!matching.length}
+          onClick={() => {
+            usePlayer.setState({ shuffle: false }); // already in a smart random order
+            usePlayer.getState().playList(build(), 0, name.trim() || "Микс");
+            close();
+          }}
+        >
+          <Play size={16} fill="currentColor" /> Слушать
+        </button>
+      </div>
+    </Shell>
+  );
+}
+
 export function Modals() {
   const modal = useUi((s) => s.modal);
   if (!modal) return null;
@@ -463,5 +610,7 @@ export function Modals() {
       return <TrackInfo track={modal.track} />;
     case "linkPlaylist":
       return <LinkPlaylist id={modal.id} />;
+    case "mix":
+      return <MixModal />;
   }
 }

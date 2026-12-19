@@ -20,7 +20,8 @@ export type Modal =
   | { type: "equalizer" }
   | { type: "import" }
   | { type: "trackInfo"; track: Track }
-  | { type: "linkPlaylist"; id: string };
+  | { type: "linkPlaylist"; id: string }
+  | { type: "mix" };
 
 export interface MenuState {
   x: number;
