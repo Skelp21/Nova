@@ -1,6 +1,6 @@
 //! Saves tracks to disk for offline playback. Handles progressive files and
 //! HLS (AES-128 encrypted segments, MPEG-TS demux to a plain mp3/aac file).
-use crate::http::{client, err};
+use crate::http::{client_for, err};
 use crate::model::{RawStream, Track};
 use crate::proxy::{apply_headers, apply_profile};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
@@ -55,7 +55,7 @@ pub async fn download(app: &AppHandle, track: &Track, raw: RawStream, dir: &Path
 }
 
 async fn download_progressive(app: &AppHandle, track: &Track, raw: &RawStream) -> Result<Vec<u8>, String> {
-    let resp = apply_headers(client().get(&raw.url), raw.profile, &raw.headers)
+    let resp = apply_headers(client_for(&raw.url).get(&raw.url), raw.profile, &raw.headers)
         .send()
         .await
         .map_err(err)?
@@ -79,11 +79,11 @@ async fn download_progressive(app: &AppHandle, track: &Track, raw: &RawStream) -
 }
 
 async fn fetch_text(url: &str, profile: &str) -> Result<String, String> {
-    apply_profile(client().get(url), profile).send().await.map_err(err)?.text().await.map_err(err)
+    apply_profile(client_for(url).get(url), profile).send().await.map_err(err)?.text().await.map_err(err)
 }
 
 async fn fetch_bytes(url: &str, profile: &str) -> Result<Vec<u8>, String> {
-    Ok(apply_profile(client().get(url), profile)
+    Ok(apply_profile(client_for(url).get(url), profile)
         .send()
         .await
         .map_err(err)?

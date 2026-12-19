@@ -3,6 +3,7 @@ import type { AccountsStatus, ImportedPlaylist, Lyrics, Source, StreamInfo, Trac
 
 export const api = {
   search: (source: Source, query: string, limit = 30) => invoke<Track[]>("search", { source, query, limit }),
+  networkChanged: () => invoke<void>("network_changed"),
   resolveStream: (track: Track, localPath?: string, fresh = false) =>
     invoke<StreamInfo>("resolve_stream", { track, localPath: localPath ?? null, fresh }),
   radio: (track: Track) => invoke<Track[]>("radio", { track }),

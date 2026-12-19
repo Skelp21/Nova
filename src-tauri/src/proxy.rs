@@ -4,7 +4,7 @@
 //! - rewrites HLS playlists so segments and keys also go through it;
 //! - serves downloaded files with Range support for offline playback.
 //! Every URL carries a random key so other local programs/pages can't use it.
-use crate::http::{client, BROWSER_UA};
+use crate::http::{client_for, BROWSER_UA};
 use crate::model::{RawStream, StreamInfo};
 use crate::providers::{vk::KATE_UA, youtube::{IOS_UA, VR_UA}};
 use axum::{
@@ -139,7 +139,7 @@ async fn remote(Query(q): Query<RemoteQ>, headers: HeaderMap) -> Response<Body> 
         return status(StatusCode::BAD_REQUEST, "bad url");
     }
     let extra = q.h.as_deref().map(headers_for).unwrap_or_default();
-    let mut rb = apply_headers(client().get(&q.u), q.c.as_deref().unwrap_or("browser"), &extra);
+    let mut rb = apply_headers(client_for(&q.u).get(&q.u), q.c.as_deref().unwrap_or("browser"), &extra);
     if let Some(range) = headers.get(header::RANGE).and_then(|r| r.to_str().ok()) {
         rb = rb.header("Range", range);
     }
@@ -164,7 +164,7 @@ async fn hls(Query(q): Query<RemoteQ>) -> Response<Body> {
         return status(StatusCode::FORBIDDEN, "bad key");
     }
     let profile = q.c.clone().unwrap_or_else(|| "browser".into());
-    let text = match apply_profile(client().get(&q.u), &profile).send().await {
+    let text = match apply_profile(client_for(&q.u).get(&q.u), &profile).send().await {
         Ok(r) => r.text().await.unwrap_or_default(),
         Err(e) => return status(StatusCode::BAD_GATEWAY, &e.to_string()),
     };

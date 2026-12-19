@@ -56,6 +56,14 @@ fn cache_drop(id: &str) {
     }
 }
 
+/// Wi-Fi <-> mobile switch: cached links are bound to the old IP, drop them all.
+#[tauri::command]
+fn network_changed() {
+    if let Ok(mut g) = STREAM_CACHE.lock() {
+        *g = None;
+    }
+}
+
 /// `fresh: true` skips the cache (used after a link stopped working).
 #[tauri::command]
 async fn resolve_stream(track: Track, local_path: Option<String>, fresh: Option<bool>) -> Result<StreamInfo, String> {
@@ -378,6 +386,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             search,
             resolve_stream,
+            network_changed,
             radio,
             lyrics,
             spotify_import,

@@ -359,7 +359,7 @@ async fn stream_via_mirrors(video_id: &str) -> Result<RawStream, String> {
 
 /// Fetches the first bytes of a stream to make sure it really plays.
 async fn playable(url: &str, headers: &[(String, String)], ua: &str) -> bool {
-    let mut rb = client().get(url).header("Range", "bytes=0-1023").header("User-Agent", ua);
+    let mut rb = crate::http::client_for(url).get(url).header("Range", "bytes=0-1023").header("User-Agent", ua);
     for (k, v) in headers.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("user-agent")) {
         rb = rb.header(k.as_str(), v.as_str());
     }

@@ -361,6 +361,25 @@ function prefetchNext() {
   }, 3000);
 }
 
+/** Network switched (Wi-Fi <-> mobile): old links are dead, re-fetch what's playing. */
+let netTimer: ReturnType<typeof setTimeout> | undefined;
+function onNetworkChange() {
+  clearTimeout(netTimer);
+  netTimer = setTimeout(async () => {
+    if (!navigator.onLine) return;
+    prefetchedId = "";
+    refreshed.clear();
+    await api.networkChanged().catch(() => {});
+    const st = usePlayer.getState();
+    const cur = st.current();
+    if (!cur || useLibrary.getState().downloads[cur.id]) return;
+    const el = engine.el;
+    // stuck (loading / stalled / error) -> restart from the same spot with a fresh link
+    const stuck = st.loading || el.error != null || (!el.paused && el.readyState < 3);
+    if (stuck) await loadCurrent(st.playing || st.loading, el.currentTime || st.position, true);
+  }, 1500);
+}
+
 /** Wires the audio element to the store. Call once in the main window. */
 export function bindEngine() {
   const el = engine.el;
@@ -388,6 +407,8 @@ export function bindEngine() {
   el.addEventListener("progress", () => {
     if (el.buffered.length) usePlayer.setState({ buffered: el.buffered.end(el.buffered.length - 1) });
   });
+  window.addEventListener("online", onNetworkChange);
+  (navigator as any).connection?.addEventListener?.("change", onNetworkChange);
   el.addEventListener("play", () => usePlayer.setState({ playing: true }));
   el.addEventListener("pause", () => usePlayer.setState({ playing: false }));
   el.addEventListener("waiting", () => usePlayer.setState({ loading: true }));
