@@ -1,6 +1,6 @@
 import { Cloud, CloudOff, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { cloudBuiltIn, cloudConfig, displayLogin, setCloudConfig } from "../lib/cloud";
+import { cloudBuiltIn, cloudConfig, displayLogin, MIN_PASSWORD, setCloudConfig } from "../lib/cloud";
 import { useAccount } from "../store/account";
 import { toast } from "../store/ui";
 
@@ -104,16 +104,16 @@ export function AccountCard() {
             className="input"
             type="password"
             autoComplete="current-password"
-            placeholder="Пароль (минимум 6 символов)"
+            placeholder={`Пароль (минимум ${MIN_PASSWORD} символов)`}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit(false)}
           />
           <div className="row gap wrap">
-            <button className="btn primary" disabled={busy || !email || password.length < 6} onClick={() => submit(false)}>
+            <button className="btn primary" disabled={busy || !email || password.length < MIN_PASSWORD} onClick={() => submit(false)}>
               {busy && <Loader2 size={16} className="spin" />} Войти
             </button>
-            <button className="btn ghost" disabled={busy || !email || password.length < 6} onClick={() => submit(true)}>
+            <button className="btn ghost" disabled={busy || !email || password.length < MIN_PASSWORD} onClick={() => submit(true)}>
               Создать аккаунт
             </button>
             {!cloudBuiltIn() && (

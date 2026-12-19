@@ -101,6 +101,15 @@ export function loginProblem(login: string): string | null {
   return null;
 }
 
+/**
+ * Supabase requires at least 6 characters; Yarvi allows 5. The app always appends the
+ * same fixed suffix before sending, so "Viola" reaches the server as "Viola#yarvi".
+ * Applied on both sign-up and sign-in, so it's transparent to the user.
+ */
+export const MIN_PASSWORD = 5;
+const PASSWORD_SUFFIX = "#yarvi";
+const serverPassword = (pw: string) => pw + PASSWORD_SUFFIX;
+
 /** Turns Supabase error payloads into readable Russian messages. */
 function explain(status: number, body: Record<string, unknown>): string {
   const raw = String(body.error_description || body.msg || body.message || body.error || `HTTP ${status}`);
@@ -108,7 +117,7 @@ function explain(status: number, body: Record<string, unknown>): string {
     [/invalid login credentials/i, "Неверный логин или пароль"],
     [/email not confirmed/i, "В Supabase включено подтверждение почты — выключите Authentication → Email → Confirm email"],
     [/user already registered|already been registered/i, "Такой логин уже занят — придумайте другой или войдите"],
-    [/password should be at least/i, "Пароль слишком короткий (минимум 6 символов)"],
+    [/password should be at least/i, "Пароль слишком короткий (минимум 5 символов)"],
     [/unable to validate email|invalid email|email address .* is invalid/i, "Такой логин не подходит — попробуйте другой"],
     [/signups? not allowed|signup is disabled/i, "Регистрация выключена в настройках Supabase (Authentication → Sign In / Providers)"],
     [/rate limit/i, "Слишком много попыток, подождите минуту"],
@@ -170,7 +179,7 @@ function toSession(r: AuthResponse): Session | null {
 export async function signIn(email: string, password: string): Promise<Session> {
   const r = await call<AuthResponse>("/auth/v1/token?grant_type=password", {
     method: "POST",
-    body: JSON.stringify({ email: loginToEmail(email), password }),
+    body: JSON.stringify({ email: loginToEmail(email), password: serverPassword(password) }),
   });
   const s = toSession(r);
   if (!s) throw new Error("Облако не выдало сессию");
@@ -181,7 +190,7 @@ export async function signIn(email: string, password: string): Promise<Session> 
 export async function signUp(email: string, password: string): Promise<Session | null> {
   const r = await call<AuthResponse>("/auth/v1/signup", {
     method: "POST",
-    body: JSON.stringify({ email: loginToEmail(email), password }),
+    body: JSON.stringify({ email: loginToEmail(email), password: serverPassword(password) }),
   });
   return toSession(r);
 }
