@@ -6,6 +6,7 @@ import { Cloud, CloudOff } from "lucide-react";
 import { usePlayer } from "../store/player";
 import { useUi, type Route } from "../store/ui";
 import { Mosaic } from "./Cover";
+import { displayLogin } from "../lib/cloud";
 
 function Item({ icon, label, route, count }: { icon: ReactNode; label: string; route: Route; count?: number }) {
   const cur = useUi((s) => s.route);
@@ -92,7 +93,7 @@ function AccountChip() {
   return (
     <button className="nav-item" onClick={() => go({ name: "settings", tab: "accounts" })} title="Аккаунт Yarvi">
       {session ? <Cloud size={18} className={status === "error" ? "danger-text" : "accent-text"} /> : <CloudOff size={18} />}
-      <span className="grow ellipsis">{session ? session.email : "Войти в аккаунт"}</span>
+      <span className="grow ellipsis">{session ? displayLogin(session.email) : "Войти в аккаунт"}</span>
     </button>
   );
 }
