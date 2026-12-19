@@ -49,16 +49,21 @@ export const useAccount = create<AccountState>((set, get) => ({
 
   login: async (email, password, register) => {
     try {
+      const problem = cloud.loginProblem(email);
+      if (problem) {
+        toast(problem, "error");
+        return false;
+      }
       const s = register ? await cloud.signUp(email, password) : await cloud.signIn(email, password);
       if (!s) {
-        toast("Аккаунт создан. Подтвердите почту по ссылке из письма и войдите.", "success");
+        toast("Аккаунт создан, но Supabase ждёт подтверждения почты. Выключите Authentication → Email → Confirm email и войдите.", "error");
         return false;
       }
       saveSession(s);
       localStorage.removeItem(REMOTE_KEY);
       set({ session: s, error: null });
       await fullSync(true);
-      toast(register ? "Аккаунт создан — плейлисты сохраняются в облаке" : `Вы вошли как ${s.email}`, "success");
+      toast(register ? "Аккаунт создан — плейлисты сохраняются в облаке" : `Вы вошли как ${cloud.displayLogin(s.email)}`, "success");
       return true;
     } catch (e) {
       toast(errText(e), "error");

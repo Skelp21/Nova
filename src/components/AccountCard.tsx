@@ -1,6 +1,6 @@
 import { Cloud, CloudOff, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { cloudBuiltIn, cloudConfig, setCloudConfig } from "../lib/cloud";
+import { cloudBuiltIn, cloudConfig, displayLogin, setCloudConfig } from "../lib/cloud";
 import { useAccount } from "../store/account";
 import { toast } from "../store/ui";
 
@@ -64,7 +64,7 @@ export function AccountCard() {
           <div className="strong">Аккаунт Yarvi</div>
           <div className="muted small">
             {session
-              ? `${session.email} · ${status === "syncing" ? "синхронизация…" : status === "error" ? "ошибка синхронизации" : `синхронизировано ${since(lastSyncAt)}`}`
+              ? `${displayLogin(session.email)} · ${status === "syncing" ? "синхронизация…" : status === "error" ? "ошибка синхронизации" : `синхронизировано ${since(lastSyncAt)}`}`
               : "Войдите, чтобы плейлисты и «Мне нравится» были на всех ваших устройствах"}
           </div>
         </div>
@@ -90,7 +90,16 @@ export function AccountCard() {
 
       {!session && configured && !editCloud && (
         <div className="stack mt">
-          <input className="input" type="email" autoComplete="email" placeholder="Почта" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            className="input"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Логин"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
           <input
             className="input"
             type="password"

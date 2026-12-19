@@ -43,15 +43,53 @@ function need(): CloudConfig {
   return c;
 }
 
+/**
+ * Logins instead of e-mails: Supabase needs an e-mail, so a login is turned into a
+ * technical address "<login>@users.yarvi.app" (non-latin logins are hex-encoded).
+ * A real e-mail typed by the user is used as is.
+ */
+const LOGIN_DOMAIN = "users.yarvi.app";
+
+export function loginToEmail(login: string): string {
+  const l = login.trim();
+  if (l.includes("@")) return l;
+  const low = l.toLowerCase();
+  if (/^[a-z0-9._-]+$/.test(low)) return `${low}@${LOGIN_DOMAIN}`;
+  const hex = Array.from(new TextEncoder().encode(low), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `u-${hex}@${LOGIN_DOMAIN}`;
+}
+
+/** Shows "Love" for "love@users.yarvi.app" (a real e-mail stays as it is). */
+export function displayLogin(email: string): string {
+  const [local, domain] = email.split("@");
+  if (domain !== LOGIN_DOMAIN) return email;
+  if (local.startsWith("u-")) {
+    const bytes = local.slice(2).match(/../g)?.map((h) => parseInt(h, 16)) ?? [];
+    return new TextDecoder().decode(new Uint8Array(bytes));
+  }
+  return local;
+}
+
+/** Login rules: 3–32 chars, letters (any alphabet), digits, . _ - ; or a real e-mail. */
+export function loginProblem(login: string): string | null {
+  const l = login.trim();
+  if (l.includes("@")) return null;
+  if (l.length < 3) return "Логин — минимум 3 символа";
+  if (l.length > 32) return "Логин — максимум 32 символа";
+  if (!/^[\p{L}\p{N}._-]+$/u.test(l)) return "В логине можно буквы, цифры и . _ -";
+  return null;
+}
+
 /** Turns Supabase error payloads into readable Russian messages. */
 function explain(status: number, body: Record<string, unknown>): string {
   const raw = String(body.error_description || body.msg || body.message || body.error || `HTTP ${status}`);
   const map: [RegExp, string][] = [
-    [/invalid login credentials/i, "Неверная почта или пароль"],
-    [/email not confirmed/i, "Почта не подтверждена — откройте письмо от Supabase"],
-    [/user already registered/i, "Такой аккаунт уже есть — войдите"],
+    [/invalid login credentials/i, "Неверный логин или пароль"],
+    [/email not confirmed/i, "В Supabase включено подтверждение почты — выключите Authentication → Email → Confirm email"],
+    [/user already registered|already been registered/i, "Такой логин уже занят — придумайте другой или войдите"],
     [/password should be at least/i, "Пароль слишком короткий (минимум 6 символов)"],
-    [/unable to validate email|invalid email/i, "Неверный адрес почты"],
+    [/unable to validate email|invalid email|email address .* is invalid/i, "Такой логин не подходит — попробуйте другой"],
+    [/signups? not allowed|signup is disabled/i, "Регистрация выключена в настройках Supabase (Authentication → Sign In / Providers)"],
     [/rate limit/i, "Слишком много попыток, подождите минуту"],
   ];
   for (const [re, ru] of map) if (re.test(raw)) return ru;
@@ -98,7 +136,7 @@ function toSession(r: AuthResponse): Session | null {
 export async function signIn(email: string, password: string): Promise<Session> {
   const r = await call<AuthResponse>("/auth/v1/token?grant_type=password", {
     method: "POST",
-    body: JSON.stringify({ email: email.trim(), password }),
+    body: JSON.stringify({ email: loginToEmail(email), password }),
   });
   const s = toSession(r);
   if (!s) throw new Error("Облако не выдало сессию");
@@ -109,7 +147,7 @@ export async function signIn(email: string, password: string): Promise<Session> 
 export async function signUp(email: string, password: string): Promise<Session | null> {
   const r = await call<AuthResponse>("/auth/v1/signup", {
     method: "POST",
-    body: JSON.stringify({ email: email.trim(), password }),
+    body: JSON.stringify({ email: loginToEmail(email), password }),
   });
   return toSession(r);
 }
