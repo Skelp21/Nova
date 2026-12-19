@@ -25,15 +25,36 @@ const env = (import.meta as unknown as { env?: Record<string, string | undefined
 
 /** Built-in project from .env, or one entered in Settings. */
 export function cloudConfig(): CloudConfig | null {
-  const url = (env.VITE_SUPABASE_URL || localStorage.getItem("nota-cloud-url") || "").trim().replace(/\/+$/, "");
+  const url = normalizeUrl(env.VITE_SUPABASE_URL || localStorage.getItem("nota-cloud-url") || "");
   const anonKey = (env.VITE_SUPABASE_ANON_KEY || localStorage.getItem("nota-cloud-key") || "").trim();
   return url && anonKey ? { url, anonKey } : null;
 }
 
 export const cloudBuiltIn = () => !!(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY);
 
+/**
+ * Accepts whatever the user pasted and returns "https://<ref>.supabase.co":
+ * - dashboard links: supabase.com/dashboard/project/<ref>/... -> https://<ref>.supabase.co
+ * - "<ref>.supabase.co/rest/v1/..." -> https://<ref>.supabase.co
+ * - a bare 20-letter project ref -> https://<ref>.supabase.co
+ */
+export function normalizeUrl(input: string): string {
+  let u = input.trim().replace(/^["']|["']$/g, "");
+  if (!u) return "";
+  const dash = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]{10,40})/i);
+  if (dash) return `https://${dash[1].toLowerCase()}.supabase.co`;
+  if (/^[a-z0-9]{20}$/i.test(u)) return `https://${u.toLowerCase()}.supabase.co`;
+  if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
+  try {
+    const p = new URL(u);
+    return `${p.protocol}//${p.host}`; // drop /rest/v1, /auth/v1, trailing slashes...
+  } catch {
+    return u.replace(/\/+$/, "");
+  }
+}
+
 export function setCloudConfig(url: string, anonKey: string) {
-  localStorage.setItem("nota-cloud-url", url.trim());
+  localStorage.setItem("nota-cloud-url", normalizeUrl(url));
   localStorage.setItem("nota-cloud-key", anonKey.trim());
 }
 
@@ -100,7 +121,10 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
   const c = need();
   const headers = new Headers(init.headers);
   headers.set("apikey", c.anonKey);
-  headers.set("Authorization", `Bearer ${init.token ?? c.anonKey}`);
+  // New Supabase keys ("sb_publishable_...") go only in "apikey"; the old JWT anon key
+  // may also be sent as a Bearer token. A signed-in user's token always is.
+  const bearer = init.token ?? (c.anonKey.startsWith("eyJ") ? c.anonKey : "");
+  if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
   if (init.body) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
@@ -109,9 +133,19 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
     throw new Error("Нет связи с облаком");
   }
   const text = await res.text();
-  const body = text ? JSON.parse(text) : {};
+  let body: Record<string, unknown> = {};
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // an HTML page instead of the API: wrong address
+      throw new Error(
+        `По адресу ${c.url} не сервер Supabase. Нужен Project URL вида https://xxxx.supabase.co (Project Settings → API), а не ссылка из адресной строки браузера.`,
+      );
+    }
+  }
   if (!res.ok) throw new Error(explain(res.status, body));
-  return body as T;
+  return body as unknown as T;
 }
 
 interface AuthResponse {
