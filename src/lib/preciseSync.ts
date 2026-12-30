@@ -20,6 +20,7 @@ export const preciseEnabled = () => preciseAvailable && localStorage.getItem(ON_
 export function setPreciseEnabled(on: boolean) {
   localStorage.setItem(ON_KEY, on ? "1" : "0");
   if (on) failed.clear();
+  plog(on ? "включено" : "выключено");
   usePrecise.setState({ enabled: on });
   if (on) kick();
 }
@@ -57,6 +58,7 @@ export const ALIGNED_PREFIX = CACHE_PREFIX;
 
 type Stage = "idle" | "download-bin" | "download-model" | "decode" | "listen" | "done" | "fail";
 interface PreciseState {
+  log: string[];
   enabled: boolean;
   trackId: string;
   trackTitle: string;
@@ -65,6 +67,7 @@ interface PreciseState {
   error: string;
 }
 export const usePrecise = create<PreciseState>(() => ({
+  log: [],
   enabled: preciseEnabled(),
   trackId: "",
   trackTitle: "",
@@ -72,6 +75,12 @@ export const usePrecise = create<PreciseState>(() => ({
   pct: 0,
   error: "",
 }));
+
+/** Short journal of what precise sync did (shown in the lyrics panel). */
+export function plog(msg: string) {
+  const t = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  usePrecise.setState((s) => ({ log: [...s.log.slice(-29), `${t} ${msg}`] }));
+}
 
 // ---------------------------------------------------------------- matching
 
@@ -291,8 +300,64 @@ async function fetchWhole(url: string, onPct: (p: number) => void): Promise<Arra
   return out.buffer;
 }
 
-async function decodeTo16k(url: string, onPct: (p: number) => void): Promise<Uint8Array> {
-  const ab = await fetchWhole(url, onPct);
+/**
+ * HLS (SoundCloud and others): the song comes as a playlist of small pieces.
+ * Downloads all pieces (6 at a time) and glues them into one file.
+ */
+async function fetchHls(url: string, onPct: (p: number) => void): Promise<ArrayBuffer> {
+  const getText = async (u: string) => (await fetchT(u, {}, 20000)).text();
+  let base = url;
+  let text = await getText(url);
+  // master playlist: take the first variant
+  if (/#EXT-X-STREAM-INF/.test(text)) {
+    const v = text.split(/\r?\n/).find((l) => l.trim() && !l.startsWith("#"));
+    if (!v) throw new Error("пустой плейлист");
+    base = new URL(v.trim(), url).toString();
+    text = await getText(base);
+  }
+  if (/#EXT-X-KEY:METHOD=(?!NONE)/.test(text)) throw new Error("поток зашифрован");
+  const parts: string[] = [];
+  for (const l of text.split(/\r?\n/)) {
+    const m = /#EXT-X-MAP:.*URI="([^"]+)"/.exec(l);
+    if (m) parts.push(new URL(m[1], base).toString());
+    else if (l.trim() && !l.startsWith("#")) parts.push(new URL(l.trim(), base).toString());
+  }
+  if (!parts.length) throw new Error("в плейлисте нет кусков");
+  const bufs: Uint8Array[] = new Array(parts.length);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < parts.length) {
+      const i = next++;
+      let ok = false;
+      for (let a = 0; a < 3 && !ok; a++) {
+        try {
+          const r = await fetchT(parts[i], {}, 20000);
+          if (!r.ok) throw new Error(String(r.status));
+          bufs[i] = new Uint8Array(await r.arrayBuffer());
+          ok = true;
+        } catch {
+          /* retry */
+        }
+      }
+      if (!ok) throw new Error("не скачался кусок звука");
+      onPct((++done / parts.length) * 100);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const total = bufs.reduce((n, b) => n + b.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const b of bufs) {
+    out.set(b, at);
+    at += b.length;
+  }
+  return out.buffer;
+}
+
+async function decodeTo16k(url: string, hls: boolean, onPct: (p: number) => void): Promise<Uint8Array> {
+  const ab = hls ? await fetchHls(url, onPct) : await fetchWhole(url, onPct);
+  plog(`звук скачан: ${(ab.byteLength / 1048576).toFixed(1)} МБ`);
   const probe = new OfflineAudioContext(1, 1, 44100);
   const buf = await probe.decodeAudioData(ab);
   const len = Math.ceil(buf.duration * 16000);
@@ -325,9 +390,17 @@ let busy = false;
 
 /** Ask for precise sync of these tracks (current first). Cheap if already done. */
 export function requestPrecise(tracks: Track[]) {
-  if (!preciseEnabled()) return;
+  if (!preciseEnabled()) return plog("выключено — пропускаю");
   for (const t of [...tracks].reverse()) {
-    if (!t || getAligned(t.id) || failed.has(t.id)) continue;
+    if (!t) continue;
+    if (getAligned(t.id)) {
+      plog(`«${t.title}» уже подогнан`);
+      continue;
+    }
+    if (failed.has(t.id)) {
+      plog(`«${t.title}» раньше не вышел — пропускаю`);
+      continue;
+    }
     const at = queue.findIndex((q) => q.id === t.id);
     if (at >= 0) queue.splice(at, 1);
     queue.unshift(t);
@@ -337,7 +410,11 @@ export function requestPrecise(tracks: Track[]) {
 }
 
 function kick() {
-  if (busy || !queue.length || !preciseEnabled()) return;
+  if (busy) {
+    if (queue.length) plog(`жду: занят «${usePrecise.getState().trackTitle}»`);
+    return;
+  }
+  if (!queue.length || !preciseEnabled()) return;
   const t = queue.shift()!;
   busy = true;
   const limit = new Promise<void>((resolve) =>
@@ -361,6 +438,7 @@ async function process(track: Track) {
     progressBound = true;
     listen<{ stage: Stage; pct: number }>("align-progress", ({ payload }) => usePrecise.setState({ stage: payload.stage, pct: payload.pct }));
   }
+  plog(`начинаю «${track.title}»`);
   const set = (stage: Stage, pct = 0, error = "") => usePrecise.setState({ trackId: track.id, trackTitle: track.title, stage, pct, error });
   try {
     set("decode");
@@ -375,20 +453,26 @@ async function process(track: Track) {
           .map((text) => ({ text }));
     if (lyricLines.length < 2) throw new Error("нет текста");
     const stream = await api.resolveStream(track);
-    if (stream.kind === "hls") throw new Error("поток HLS не поддерживается");
-    const pcm = await decodeTo16k(stream.url, (p) => set("decode", p));
+    plog(`звук: ${stream.kind === "hls" ? "HLS-плейлист" : "файл"}`);
+    const pcm = await decodeTo16k(stream.url, stream.kind === "hls", (p) => set("decode", p));
+    plog(`звук разобран: ${(pcm.length / 32000).toFixed(0)} с`);
     const prompt = lyricLines
       .slice(0, 6)
       .map((l) => l.text)
       .join(" ");
     set("listen");
+    plog("запускаю распознавание");
     const heard = await invoke<HeardWord[]>("align_audio", pcm, { headers: { "x-prompt": encodeURIComponent(prompt) } });
+    plog(`нейросеть услышала слов: ${heard.length}`);
     const res = align(lyricLines, heard, pcm.length / 32000);
     if (!res) throw new Error("не удалось сопоставить голос с текстом");
+    plog(`сопоставлено ${(res.quality * 100).toFixed(0)}% слов`);
     putAligned(track.id, res);
     set("done", 100);
   } catch (e) {
     failed.add(track.id);
-    set("fail", 0, e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    plog(`ошибка: ${msg}`);
+    set("fail", 0, msg);
   }
 }

@@ -148,8 +148,10 @@ export function LyricsView() {
     listen: "Слушаю голос…",
   };
   const mine = precise.trackId === track?.id;
+  const [showLog, setShowLog] = useState(false);
   const preciseRow = preciseAvailable && (
-    <div className="lyr-sync">
+    <>
+    <div className="lyr-sync" onDoubleClick={() => setShowLog((v) => !v)} title="Двойной клик — журнал">
       <span className="muted small grow">
         {aligned
           ? "Текст подогнан под голос ✓"
@@ -161,7 +163,9 @@ export function LyricsView() {
                 ? `Не вышло: ${precise.error}`
                 : stageText[precise.stage]
                   ? `Сначала обрабатываю «${precise.trackTitle}»…`
-                  : "Точная синхронизация: ждёт трек"}
+                  : precise.log.length
+                    ? precise.log[precise.log.length - 1].replace(/^\S+ /, "")
+                    : "Точная синхронизация: ждёт трек"}
       </span>
       <button
         className={`chip ${precise.enabled ? "on" : ""}`}
@@ -173,7 +177,16 @@ export function LyricsView() {
       >
         Точно
       </button>
+      <button className="icon-btn small" title="Журнал точной синхронизации" onClick={() => setShowLog((v) => !v)}>
+        …
+      </button>
     </div>
+    {showLog && (
+      <div className="lyr-log">
+        {precise.log.length ? precise.log.slice(-12).map((l, i) => <div key={i}>{l}</div>) : <div>пока пусто</div>}
+      </div>
+    )}
+    </>
   );
   const sync = (
     <div className="lyr-sync">

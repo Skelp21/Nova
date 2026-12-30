@@ -182,90 +182,33 @@ FunctionEnd
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Yarvi"
 !macroend
 
-; ---------- last page: "Start with Windows" checkbox ----------
+; ---------- extra page after installing: "Start with Windows" ----------
+; (its own page right before the finish page: no fiddling with the finish page layout)
 !macro NSIS_HOOK_PREFINISHPAGE
-  ; Adds the checkbox right under the lowest checkbox of the finish page
-  ; ("create desktop shortcut"), with the same spacing as between Tauri's two.
-  Function YarviFinishShow
-    Push $0
-    Push $1
-    Push $2
-    Push $3
-    Push $4
-    Push $5
-    Push $6
-    Push $7
-    Push $8
-    Push $9
-    ; $0 page, $1 iterator, $2 lowest top, $3 its left, $4 width, $5 height, $6 second-lowest top
-    FindWindow $0 "#32770" "" $HWNDPARENT
-    StrCpy $1 0
-    StrCpy $2 -1
-    StrCpy $6 -1
-    System::Call "*(i,i,i,i)p.r9"
-    yarvi_find:
-      FindWindow $1 "Button" "" $0 $1
-      StrCmp $1 0 yarvi_found
-      System::Call "user32::GetWindowRect(p r1, p r9)"
-      System::Call "user32::MapWindowPoints(p 0, p r0, p r9, i 2)"
-      System::Call "*$9(i.r7,i.r8,i,i)"
-      IntCmp $8 $2 yarvi_find yarvi_second
-        ; new lowest
-        StrCpy $6 $2
-        StrCpy $2 $8
-        StrCpy $3 $7
-        System::Call "*$9(i,i,i.r4,i.r5)"
-        IntOp $4 $4 - $3
-        IntOp $5 $5 - $2
-        Goto yarvi_find
-      yarvi_second:
-        IntCmp $8 $6 yarvi_find yarvi_find
-        StrCpy $6 $8
-        Goto yarvi_find
-    yarvi_found:
-    System::Free $9
+  Page custom YarviOptionsPage YarviOptionsLeave
 
-    ${NSD_CreateCheckbox} 120u 160u 195u 10u "Запускать Yarvi вместе с Windows"
-    Pop $YarviAutoBox
-    SetCtlColors $YarviAutoBox "" "${MUI_BGCOLOR}"
-    ReadRegStr $7 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Yarvi"
-    StrCmp $7 "" +2
-      ${NSD_Check} $YarviAutoBox
-
-    IntCmp $2 0 yarvi_show_done yarvi_show_done
-    ; step: distance between the two checkboxes, else height + 6
-    StrCpy $7 $5
-    IntOp $7 $7 + 6
-    IntCmp $6 0 yarvi_place yarvi_place
-      StrCpy $7 $2
-      IntOp $7 $7 - $6
-    yarvi_place:
-    IntOp $8 $2 + $7
-    System::Call "user32::SetWindowPos(p $YarviAutoBox, p 0, i r3, i r8, i r4, i r5, i 0x14)"
-    yarvi_show_done:
-    Pop $9
-    Pop $8
-    Pop $7
-    Pop $6
-    Pop $5
-    Pop $4
-    Pop $3
-    Pop $2
-    Pop $1
+  Function YarviOptionsPage
+    ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+    !insertmacro MUI_HEADER_TEXT "Дополнительно" "Как запускать Yarvi"
+    nsDialogs::Create 1018
     Pop $0
+    ${IfThen} $0 == error ${|} Abort ${|}
+    ${NSD_CreateCheckbox} 0 12u 100% 12u "Запускать Yarvi вместе с Windows (свёрнутым, не мешает)"
+    Pop $YarviAutoBox
+    ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Yarvi"
+    StrCmp $1 "" +2
+      ${NSD_Check} $YarviAutoBox
+    ${NSD_CreateLabel} 0 34u 100% 24u "Можно изменить позже: запусти установщик ещё раз или убери Yarvi из автозагрузки в Диспетчере задач."
+    Pop $1
+    nsDialogs::Show
   FunctionEnd
 
-  Function YarviFinishLeave
-    Push $0
+  Function YarviOptionsLeave
     ${NSD_GetState} $YarviAutoBox $0
     ${If} $0 == ${BST_CHECKED}
       WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Yarvi" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
     ${Else}
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Yarvi"
     ${EndIf}
-    Pop $0
   FunctionEnd
-
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW YarviFinishShow
-  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE YarviFinishLeave
 !macroend
