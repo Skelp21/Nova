@@ -60,7 +60,7 @@ const altOf = new Map<string, Track>();
  * same song in other enabled services, one after another, and play the first copy
  * that is found. If that copy fails too, the next service is tried.
  */
-async function playAlternative(failed: Track): Promise<boolean> {
+async function findAlternative(failed: Track, check = false): Promise<Track | null> {
   const original = altOf.get(failed.id) ?? failed;
   const tried = triedSources.get(original.id) ?? new Set<Source>([original.source]);
   tried.add(failed.source);
@@ -73,20 +73,94 @@ async function playAlternative(failed: Track): Promise<boolean> {
       const found = await api.search(src, `${original.artist} ${original.title}`, 6);
       const alt = best({ title: original.title, artist: original.artist, duration: original.duration }, found);
       if (!alt) continue;
-      const st = usePlayer.getState();
-      if (st.queue[st.index]?.id !== failed.id) return true; // user moved on
-      const queue = st.queue.slice();
-      queue[st.index] = alt;
+      if (check && !(await isPlayable(alt))) continue;
       altOf.set(alt.id, original);
-      usePlayer.setState({ queue });
-      toast(`«${original.title}» играет из ${sourceName(src)}`);
-      loadCurrent(true);
-      return true;
+      return alt;
     } catch {
       /* this service is unavailable (not signed in etc.) — try the next */
     }
   }
-  return false;
+  return null;
+}
+
+async function playAlternative(failed: Track): Promise<boolean> {
+  const original = altOf.get(failed.id) ?? failed;
+  const alt = await findAlternative(failed);
+  if (!alt) return false;
+  const st = usePlayer.getState();
+  if (st.queue[st.index]?.id !== failed.id) return true; // user moved on
+  const queue = st.queue.slice();
+  queue[st.index] = alt;
+  usePlayer.setState({ queue });
+  toast(`«${original.title}» играет из ${sourceName(alt.source)}`);
+  loadCurrent(true);
+  return true;
+}
+
+/**
+ * Checking ahead: the next few tracks in the queue are tested in the background
+ * (link resolved + the first bytes actually downloaded). A track that doesn't work
+ * is swapped for a working copy from another service before its turn comes;
+ * if there's no copy, it's marked unavailable and skipped.
+ */
+const CHECK_AHEAD = 3;
+const CHECK_VALID_MS = 45 * 60 * 1000;
+const checkedOk = new Map<string, number>();
+let checking = false;
+
+async function isPlayable(t: Track): Promise<boolean> {
+  try {
+    const local = useLibrary.getState().downloads[t.id]?.path;
+    if (local) return true;
+    const stream = await api.resolveStream(t);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(stream.url, { headers: { Range: "bytes=0-1" }, signal: ctl.signal });
+      const ok = r.ok || r.status === 206;
+      ctl.abort(); // don't download the rest
+      return ok;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function checkAhead() {
+  if (checking) return;
+  checking = true;
+  try {
+    for (let step = 1; step <= CHECK_AHEAD; step++) {
+      const { queue, index } = usePlayer.getState();
+      const t = queue[index + step];
+      if (!t) break;
+      if (t.unavailable) continue;
+      const at = checkedOk.get(t.id);
+      if (at && Date.now() - at < CHECK_VALID_MS) continue;
+      if (await isPlayable(t)) {
+        checkedOk.set(t.id, Date.now());
+        continue;
+      }
+      const alt = await findAlternative(t, true);
+      const st = usePlayer.getState();
+      const pos = st.queue.findIndex((q, i) => i > st.index && q.id === t.id);
+      if (pos < 0) continue; // queue changed meanwhile
+      const q = st.queue.slice();
+      if (alt) {
+        q[pos] = alt;
+        checkedOk.set(alt.id, Date.now());
+        toast(`«${t.title}» не грузится — заранее заменён на ${sourceName(alt.source)}`);
+      } else {
+        q[pos] = { ...t, unavailable: true };
+        toast(`«${t.title}» не грузится нигде — будет пропущен`);
+      }
+      usePlayer.setState({ queue: q });
+    }
+  } finally {
+    checking = false;
+  }
 }
 
 /** Shared failure path: try another service, otherwise report and skip. */
@@ -212,8 +286,10 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       engine.play().catch(() => {});
       return;
     }
-    if (index + 1 < queue.length) {
-      set({ index: index + 1 });
+    let n = index + 1;
+    while (n < queue.length && queue[n].unavailable) n++;
+    if (n < queue.length) {
+      set({ index: n });
       loadCurrent(true);
     } else if (repeat === "all" && queue.length) {
       // new random order for every lap when shuffle is on
@@ -363,8 +439,7 @@ let nextStream: { id: string; stream: StreamInfo } | null = null;
 function nextTrack(): Track | undefined {
   const { queue, index, repeat } = usePlayer.getState();
   if (repeat === "one") return undefined;
-  const n = queue[index + 1];
-  return n && !n.unavailable ? n : undefined;
+  return queue.slice(index + 1).find((t) => !t.unavailable);
 }
 
 function prefetchNext() {
@@ -486,8 +561,12 @@ export function bindEngine() {
     failStreak = 0;
     usePlayer.setState({ loading: false, playing: true });
     const cur = usePlayer.getState().current();
-    if (cur) refreshed.delete(cur.id); // it works now: allow another refresh later
+    if (cur) {
+      refreshed.delete(cur.id); // it works now: allow another refresh later
+      checkedOk.set(cur.id, Date.now());
+    }
     prefetchNext();
+    setTimeout(() => void checkAhead(), 4000); // let the current song get going first
   });
   on("canplay", () => usePlayer.setState({ loading: false }));
   on("ended", () => {
