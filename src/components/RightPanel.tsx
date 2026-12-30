@@ -144,7 +144,7 @@ export function LyricsView() {
   const stageText: Record<string, string> = {
     "download-bin": "Скачиваю распознавание…",
     "download-model": "Скачиваю модель (31 МБ)…",
-    decode: "Готовлю звук…",
+    decode: "Скачиваю звук трека…",
     listen: "Слушаю голос…",
   };
   const mine = precise.trackId === track?.id;
@@ -159,7 +159,9 @@ export function LyricsView() {
               ? `${stageText[precise.stage]} ${precise.pct ? Math.round(precise.pct) + "%" : ""}`
               : mine && precise.stage === "fail"
                 ? `Не вышло: ${precise.error}`
-                : "Точная синхронизация: ждёт трек"}
+                : stageText[precise.stage]
+                  ? `Сначала обрабатываю «${precise.trackTitle}»…`
+                  : "Точная синхронизация: ждёт трек"}
       </span>
       <button
         className={`chip ${precise.enabled ? "on" : ""}`}

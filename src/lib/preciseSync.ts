@@ -59,6 +59,7 @@ type Stage = "idle" | "download-bin" | "download-model" | "decode" | "listen" | 
 interface PreciseState {
   enabled: boolean;
   trackId: string;
+  trackTitle: string;
   stage: Stage;
   pct: number;
   error: string;
@@ -66,6 +67,7 @@ interface PreciseState {
 export const usePrecise = create<PreciseState>(() => ({
   enabled: preciseEnabled(),
   trackId: "",
+  trackTitle: "",
   stage: "idle",
   pct: 0,
   error: "",
@@ -235,8 +237,62 @@ function align(lyricLines: { text: string; time?: number }[], heard: HeardWord[]
 
 // ---------------------------------------------------------------- audio
 
-async function decodeTo16k(url: string): Promise<Uint8Array> {
-  const ab = await (await fetch(url)).arrayBuffer();
+/** fetch() that gives up after `ms`. */
+async function fetchT(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * Downloads the whole song quickly: YouTube slows down one long download to
+ * playback speed, but serves many small byte ranges at full speed.
+ */
+async function fetchWhole(url: string, onPct: (p: number) => void): Promise<ArrayBuffer> {
+  const CHUNK = 512 * 1024;
+  const first = await fetchT(url, { headers: { Range: `bytes=0-${CHUNK - 1}` } }, 20000);
+  const total = Number(first.headers.get("Content-Range")?.split("/")[1] ?? NaN);
+  const head = new Uint8Array(await first.arrayBuffer());
+  if (first.status !== 206 || !isFinite(total) || total <= head.length) {
+    if (first.status === 200) return head.buffer; // the server sent everything at once
+    if (head.length >= total) return head.buffer;
+    throw new Error("сервер не отдаёт файл частями");
+  }
+  const out = new Uint8Array(total);
+  out.set(head, 0);
+  const ranges: [number, number][] = [];
+  for (let a = head.length; a < total; a += CHUNK) ranges.push([a, Math.min(total, a + CHUNK) - 1]);
+  let done = 0;
+  const worker = async () => {
+    while (ranges.length) {
+      const [a, b] = ranges.shift()!;
+      let ok = false;
+      for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+        try {
+          const r = await fetchT(url, { headers: { Range: `bytes=${a}-${b}` } }, 20000);
+          const buf = new Uint8Array(await r.arrayBuffer());
+          if (buf.length !== b - a + 1) throw new Error("short");
+          out.set(buf, a);
+          ok = true;
+        } catch {
+          /* retry */
+        }
+      }
+      if (!ok) throw new Error("не удалось скачать звук");
+      done++;
+      onPct((done / (done + ranges.length)) * 100);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  return out.buffer;
+}
+
+async function decodeTo16k(url: string, onPct: (p: number) => void): Promise<Uint8Array> {
+  const ab = await fetchWhole(url, onPct);
   const probe = new OfflineAudioContext(1, 1, 44100);
   const buf = await probe.decodeAudioData(ab);
   const len = Math.ceil(buf.duration * 16000);
@@ -284,7 +340,16 @@ function kick() {
   if (busy || !queue.length || !preciseEnabled()) return;
   const t = queue.shift()!;
   busy = true;
-  void process(t).finally(() => {
+  const limit = new Promise<void>((resolve) =>
+    setTimeout(() => {
+      if (usePrecise.getState().trackId === t.id && usePrecise.getState().stage !== "done") {
+        failed.add(t.id);
+        usePrecise.setState({ stage: "fail", error: "слишком долго (больше 4 минут)" });
+      }
+      resolve();
+    }, 4 * 60 * 1000),
+  );
+  void Promise.race([process(t), limit]).finally(() => {
     busy = false;
     kick();
   });
@@ -296,7 +361,7 @@ async function process(track: Track) {
     progressBound = true;
     listen<{ stage: Stage; pct: number }>("align-progress", ({ payload }) => usePrecise.setState({ stage: payload.stage, pct: payload.pct }));
   }
-  const set = (stage: Stage, pct = 0, error = "") => usePrecise.setState({ trackId: track.id, stage, pct, error });
+  const set = (stage: Stage, pct = 0, error = "") => usePrecise.setState({ trackId: track.id, trackTitle: track.title, stage, pct, error });
   try {
     set("decode");
     const lyr = await api.lyrics(track.title, track.artist, track.duration);
@@ -311,7 +376,7 @@ async function process(track: Track) {
     if (lyricLines.length < 2) throw new Error("нет текста");
     const stream = await api.resolveStream(track);
     if (stream.kind === "hls") throw new Error("поток HLS не поддерживается");
-    const pcm = await decodeTo16k(stream.url);
+    const pcm = await decodeTo16k(stream.url, (p) => set("decode", p));
     const prompt = lyricLines
       .slice(0, 6)
       .map((l) => l.text)
