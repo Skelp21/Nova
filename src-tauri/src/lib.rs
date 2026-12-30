@@ -4,6 +4,8 @@ mod android_yt;
 #[cfg(desktop)]
 mod discord;
 mod downloads;
+#[cfg(desktop)]
+mod align;
 mod genres;
 mod http;
 mod model;
@@ -55,6 +57,30 @@ fn cache_drop(id: &str) {
             map.remove(id);
         }
     }
+}
+
+/// Precise lyrics sync: raw 16 kHz mono PCM in the request body, the start of the
+/// lyrics in the "x-prompt" header (URL-encoded). Returns sung words with times.
+#[cfg(desktop)]
+#[tauri::command]
+async fn align_audio(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Vec<align::Word>, String> {
+    let pcm = match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
+        _ => return Err("нужен звук в теле запроса".into()),
+    };
+    let prompt = request
+        .headers()
+        .get("x-prompt")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| urlencoding::decode(v).ok().map(|c| c.into_owned()))
+        .unwrap_or_default();
+    align::transcribe(app, pcm, prompt).await
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn align_audio() -> Result<Vec<String>, String> {
+    Err("Точная синхронизация есть только на ПК".into())
 }
 
 /// Genres for a batch of tracks (id -> genre name, "" if not found).
@@ -433,6 +459,7 @@ pub fn run() {
             resolve_stream,
             network_changed,
             track_genres,
+            align_audio,
             radio,
             lyrics,
             spotify_import,

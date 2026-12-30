@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./lib/api";
 import { activeIndex, lineEnd, lineWords, parseLrc, songPace } from "./lib/lrc";
 import { fmtOffset, getOffset, OFFSET_KEY, setOffset } from "./lib/lyricOffset";
+import { ALIGNED_PREFIX, getAligned } from "./lib/preciseSync";
 import type { LyricsState } from "./lib/integrations";
 import type { Lyrics } from "./lib/types";
 import { LyricCard } from "./components/LyricCard";
@@ -104,7 +105,15 @@ function Overlay() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const lines = useMemo(() => (lyr?.synced ? parseLrc(lyr.synced) : []), [lyr]);
+  // precise word timings (made in the main window by the voice model), if ready
+  const [aligned, setAligned] = useState(() => getAligned(track?.id));
+  useEffect(() => {
+    setAligned(getAligned(track?.id));
+    const onStorage = (e: StorageEvent) => e.key === ALIGNED_PREFIX + track?.id && setAligned(getAligned(track?.id));
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [track?.id]);
+  const lines = useMemo(() => aligned?.lines ?? (lyr?.synced ? parseLrc(lyr.synced) : []), [lyr, aligned]);
   const pace = useMemo(() => songPace(lines), [lines]);
   // manual sync correction for this track (+ = text later)
   const [offset, setOff] = useState(0);

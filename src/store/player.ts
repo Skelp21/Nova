@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, errText } from "../lib/api";
 import { engine } from "../lib/audio";
 import { smartShuffle } from "../lib/shuffle";
+import { requestPrecise } from "../lib/preciseSync";
 import { sourceName, type Source, type StreamInfo, type Track } from "../lib/types";
 import { best } from "../lib/importer";
 import { useLibrary } from "./library";
@@ -567,6 +568,11 @@ export function bindEngine() {
     }
     prefetchNext();
     setTimeout(() => void checkAhead(), 4000); // let the current song get going first
+    // precise lyrics sync for this song (and the next one, ahead of time)
+    setTimeout(() => {
+      const c = usePlayer.getState().current();
+      if (c) requestPrecise([c, nextTrack()].filter(Boolean) as Track[]);
+    }, 1500);
   });
   on("canplay", () => usePlayer.setState({ loading: false }));
   on("ended", () => {

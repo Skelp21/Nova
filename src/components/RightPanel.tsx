@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, Loader2, Palette, PictureInPicture2, Trash2, X } from "lucide-react";
 import { fmtOffset, getOffset, setOffset } from "../lib/lyricOffset";
+import { getAligned, preciseAvailable, requestPrecise, setPreciseEnabled, usePrecise } from "../lib/preciseSync";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../lib/api";
 import { engine } from "../lib/audio";
@@ -94,6 +95,14 @@ export function LyricsView() {
     };
   }, [track?.id]);
   const nudge = (d: number) => track && setOffset(track.id, offset + d);
+  const [aligned, setAligned] = useState(() => getAligned(track?.id));
+  useEffect(() => {
+    setAligned(getAligned(track?.id));
+    const on = (e: Event) => (e as CustomEvent<string>).detail === track?.id && setAligned(getAligned(track?.id));
+    window.addEventListener("lyr-aligned", on);
+    return () => window.removeEventListener("lyr-aligned", on);
+  }, [track?.id]);
+  const precise = usePrecise();
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -117,7 +126,7 @@ export function LyricsView() {
     };
   }, [track?.id]);
 
-  const lines = useMemo(() => (data?.synced ? parseLrc(data.synced) : []), [data]);
+  const lines = useMemo(() => aligned?.lines ?? (data?.synced ? parseLrc(data.synced) : []), [data, aligned]);
   const active = lines.length ? activeIndex(lines, position - engine.outputLatency() - offset) : -1;
 
   useEffect(() => {
@@ -132,6 +141,38 @@ export function LyricsView() {
         <Loader2 className="spin" /> Ищу текст…
       </div>
     );
+  const stageText: Record<string, string> = {
+    "download-bin": "Скачиваю распознавание…",
+    "download-model": "Скачиваю модель (31 МБ)…",
+    decode: "Готовлю звук…",
+    listen: "Слушаю голос…",
+  };
+  const mine = precise.trackId === track?.id;
+  const preciseRow = preciseAvailable && (
+    <div className="lyr-sync">
+      <span className="muted small grow">
+        {aligned
+          ? "Текст подогнан под голос ✓"
+          : !precise.enabled
+            ? "Точная синхронизация выключена"
+            : mine && stageText[precise.stage]
+              ? `${stageText[precise.stage]} ${precise.pct ? Math.round(precise.pct) + "%" : ""}`
+              : mine && precise.stage === "fail"
+                ? `Не вышло: ${precise.error}`
+                : "Точная синхронизация: ждёт трек"}
+      </span>
+      <button
+        className={`chip ${precise.enabled ? "on" : ""}`}
+        title="Нейросеть (31 МБ, скачивается один раз) слушает трек и ставит время каждого слова"
+        onClick={() => {
+          setPreciseEnabled(!precise.enabled);
+          if (!precise.enabled && track) requestPrecise([track]);
+        }}
+      >
+        Точно
+      </button>
+    </div>
+  );
   const sync = (
     <div className="lyr-sync">
       <span className="muted small grow">Синхронизация</span>
@@ -149,6 +190,7 @@ export function LyricsView() {
   if (lines.length)
     return (
       <>
+      {preciseRow}
       {sync}
       <div className="panel-body lyrics" ref={box}>
         {lines.map((l, i) => (
