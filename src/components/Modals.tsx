@@ -6,9 +6,22 @@ import { EQ_FREQS, EQ_PRESETS } from "../lib/audio";
 import { fmtTime, normKey } from "../lib/format";
 import { smartShuffle } from "../lib/shuffle";
 import { emit } from "@tauri-apps/api/event";
-import { FONT_NAMES, FONT_STACKS, LYRIC_PRESETS, loadStyle, PALETTE, saveStyle, type LyricFont, type LyricStyle } from "../lib/lyricStyle";
+import {
+  ANIM_NAMES,
+  FONT_NAMES,
+  FONT_STACKS,
+  KARAOKE_NAMES,
+  LYRIC_PRESETS,
+  loadStyle,
+  PALETTE,
+  saveStyle,
+  type LyricAnim,
+  type LyricFont,
+  type LyricKaraoke,
+  type LyricStyle,
+} from "../lib/lyricStyle";
 import { openLyricsOverlay } from "../lib/integrations";
-import { LyricCard, SAMPLE_LINES } from "./LyricCard";
+import { LyricCard, SAMPLE_LINES, type LyricLines } from "./LyricCard";
 import { genreCounts, genreOf, useGenres } from "../store/genres";
 import { usePlayer } from "../store/player";
 import { matchAll } from "../lib/importer";
@@ -601,11 +614,38 @@ function LyricStyleModal() {
   };
   const sample = { title: track?.title, artist: track?.artist, cover: track?.cover };
 
+  // live preview: sample lines change every few seconds and get "sung"
+  const all = [...SAMPLE_LINES.before, SAMPLE_LINES.current, ...SAMPLE_LINES.after];
+  const [tick, setTick] = useState({ i: 2, p: 0 });
+  useEffect(() => {
+    const LINE = 3200;
+    let start = performance.now();
+    let i = 2;
+    let raf = 0;
+    const loop = () => {
+      const el = performance.now() - start;
+      if (el > LINE) {
+        start = performance.now();
+        i = (i + 1) % all.length;
+      }
+      setTick({ i, p: Math.min(1, el / (LINE * 0.85)) });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const live: LyricLines = {
+    before: all.slice(Math.max(0, tick.i - 3), tick.i),
+    current: all[tick.i],
+    after: [...all.slice(tick.i + 1), ...all].slice(0, 6),
+    progress: tick.p,
+  };
+
   return (
     <Shell title="Стиль текста поверх окон" wide>
       <div className="ls-preview">
         <div className="ls-preview-box" style={{ width: Math.min(st.width, 520), height: Math.min(st.height, 380) }}>
-          <LyricCard style={st} {...sample} lines={SAMPLE_LINES} />
+          <LyricCard style={st} {...sample} lines={live} animKey={tick.i} />
         </div>
       </div>
 
@@ -710,6 +750,44 @@ function LyricStyleModal() {
             По центру
           </button>
         </div>
+
+        <label>Смена строки</label>
+        <div className="row gap wrap">
+          {(Object.keys(ANIM_NAMES) as LyricAnim[]).map((a) => (
+            <button key={a} className={`chip ${st.anim === a ? "on" : ""}`} onClick={() => set("anim", a)}>
+              {ANIM_NAMES[a]}
+            </button>
+          ))}
+        </div>
+
+        <label>Подсветка пения</label>
+        <div className="row gap wrap">
+          {(Object.keys(KARAOKE_NAMES) as LyricKaraoke[]).map((k) => (
+            <button key={k} className={`chip ${st.karaoke === k ? "on" : ""}`} onClick={() => set("karaoke", k)}>
+              {KARAOKE_NAMES[k]}
+            </button>
+          ))}
+        </div>
+
+        {st.karaoke !== "none" && (
+          <>
+            <label>Цвет подсветки</label>
+            <div className="row gap wrap">
+              <button className={`chip ${st.karaokeColor === "auto" ? "on" : ""}`} onClick={() => set("karaokeColor", "auto")}>
+                Как текст
+              </button>
+              {["#ffd84a", "#ff5ce1", "#5cf2ff", "#7dff8a", "#ff6b6b", "#ffffff"].map((c) => (
+                <button key={c} className={`ls-swatch ${st.karaokeColor === c ? "on" : ""}`} style={{ background: c }} onClick={() => set("karaokeColor", c)} />
+              ))}
+              <input
+                type="color"
+                className="ls-color"
+                value={st.karaokeColor === "auto" ? "#ffd84a" : st.karaokeColor}
+                onChange={(e) => set("karaokeColor", e.target.value)}
+              />
+            </div>
+          </>
+        )}
 
         <label>Эффекты</label>
         <div className="row gap wrap">

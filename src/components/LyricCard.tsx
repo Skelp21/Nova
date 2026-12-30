@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { lineWords, type SungWord } from "../lib/lrc";
 import { FONT_STACKS, textColorOf, type LyricStyle } from "../lib/lyricStyle";
 import { sizedCover } from "./Cover";
 
@@ -6,6 +7,31 @@ export interface LyricLines {
   before: string[];
   current: string;
   after: string[];
+  /** 0..1: how much of the current line has been sung (for karaoke highlighting). */
+  progress?: number;
+  /** Words of the current line with their timing inside it (optional). */
+  words?: SungWord[];
+}
+
+/** The current line, word by word, lit up as it is sung. */
+function SungLine({ text, progress, words, mode }: { text: string; progress: number; words?: SungWord[]; mode: LyricStyle["karaoke"] }) {
+  const list = words ?? lineWords(text, 0, 1);
+  return (
+    <>
+      {list.map((w, i) => {
+        const local = w.to > w.from ? (progress - w.from) / (w.to - w.from) : progress >= w.from ? 1 : 0;
+        const p = local < 0 ? 0 : local > 1 ? 1 : local;
+        const state = p >= 1 ? "done" : p > 0 ? "now" : "todo";
+        const style =
+          mode === "fill" ? ({ "--w": `${(p * 100).toFixed(1)}%` } as CSSProperties) : mode === "bounce" && state === "now" ? ({ "--w": p } as CSSProperties) : undefined;
+        return (
+          <span key={i} className={`lc-w lc-w-${state}`} style={style}>
+            {w.text}
+          </span>
+        );
+      })}
+    </>
+  );
 }
 
 /**
@@ -35,6 +61,7 @@ export function LyricCard({
     "--lc-fg": fg,
     "--lc-size": `${s.fontSize}px`,
     "--lc-radius": `${s.radius}px`,
+    "--lc-hi": s.karaokeColor === "auto" ? fg : s.karaokeColor,
     fontFamily: FONT_STACKS[s.font],
     textAlign: s.align,
   } as CSSProperties;
@@ -58,7 +85,9 @@ export function LyricCard({
     s.glow ? "lc-glow" : "",
     s.vignette ? "lc-vignette" : "",
     s.align === "center" ? "lc-center" : "",
+    s.karaoke !== "none" ? `lc-k lc-k-${s.karaoke}` : "",
   ].join(" ");
+  const sing = s.karaoke !== "none" && lines.current.trim() && lines.current !== "♪";
 
   return (
     <div className={cls} style={vars} {...drag}>
@@ -88,14 +117,14 @@ export function LyricCard({
           </div>
         </div>
       )}
-      <div className="lc-lines" {...drag}>
+      <div key={`l${animKey ?? ""}`} className={`lc-lines lc-anim-${s.anim}`} {...drag}>
         {before.map((l, i) => (
           <p key={`b${i}`} className="lc-side" {...drag}>
             {l || "♪"}
           </p>
         ))}
-        <p key={`c${animKey ?? ""}`} className="lc-cur" {...drag}>
-          {lines.current || "♪"}
+        <p className="lc-cur lc-now" {...drag}>
+          {sing ? <SungLine text={lines.current} progress={lines.progress ?? 0} words={lines.words} mode={s.karaoke} /> : lines.current || "♪"}
         </p>
         {after.map((l, i) => (
           <p key={`a${i}`} className={s.layout === "card" ? "lc-cur lc-more" : "lc-side"} {...drag}>

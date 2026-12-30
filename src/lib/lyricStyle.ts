@@ -3,6 +3,10 @@
 export type LyricLayout = "card" | "focus";
 export type LyricBg = "color" | "cover" | "none";
 export type LyricFont = "sans" | "rounded" | "condensed" | "serif" | "mono";
+/** How the next line comes in. */
+export type LyricAnim = "slide" | "scroll" | "fade" | "zoom" | "blur" | "none";
+/** How the sung part of the current line is highlighted. */
+export type LyricKaraoke = "none" | "fill" | "words" | "bounce" | "glow";
 
 export interface LyricStyle {
   layout: LyricLayout; // card: a block of lines; focus: current line big, neighbours small
@@ -18,6 +22,9 @@ export interface LyricStyle {
   vignette: boolean; // dark soft edges
   font: LyricFont;
   align: "left" | "center";
+  anim: LyricAnim;
+  karaoke: LyricKaraoke;
+  karaokeColor: string; // "auto" = the text colour; not yet sung words are dimmed
   width: number; // suggested window size for the preset
   height: number;
 }
@@ -42,6 +49,9 @@ const base: LyricStyle = {
   vignette: false,
   font: "sans",
   align: "left",
+  anim: "slide",
+  karaoke: "none",
+  karaokeColor: "auto",
   width: 460,
   height: 420,
 };
@@ -60,6 +70,12 @@ export const LYRIC_PRESETS: LyricPreset[] = [
   p("mint", "Мята", { bgColor: "#2f8f6f", textColor: "#ffffff", lines: 4, width: 460, height: 400 }),
   p("lemon", "Лимон", { bgColor: "#efe14a", textColor: "#111111", lines: 3, font: "rounded", width: 460, height: 340 }),
   p("classic", "Классика", { layout: "focus", bgColor: "#000000", lines: 3, align: "center", fontSize: 32, iconSize: 0, radius: 14, width: 620, height: 200 }),
+  // karaoke presets: the words light up exactly when they are sung
+  p("karaoke", "Караоке", { layout: "focus", bgColor: "#0d0d12", lines: 3, align: "center", fontSize: 36, iconSize: 0, radius: 16, karaoke: "fill", karaokeColor: "#ffd84a", anim: "scroll", width: 680, height: 230 }),
+  p("karaoke-neon", "Караоке неон", { layout: "focus", bgColor: "#1a0533", textColor: "#ffffff", lines: 3, align: "center", fontSize: 36, iconSize: 0, glow: true, karaoke: "glow", karaokeColor: "#ff5ce1", anim: "zoom", width: 680, height: 240 }),
+  p("karaoke-night", "Караоке размытие", { layout: "focus", bg: "cover", bgColor: "#121212", blur: true, lines: 3, fontSize: 34, iconSize: 56, radius: 22, karaoke: "words", anim: "scroll", width: 520, height: 440 }),
+  p("karaoke-bounce", "Прыгающие слова", { layout: "focus", bgColor: "#1463f3", textColor: "#ffffff", lines: 3, align: "center", fontSize: 34, iconSize: 0, karaoke: "bounce", karaokeColor: "#ffe27a", anim: "fade", width: 640, height: 230 }),
+  p("karaoke-fog", "Подсветка в тумане", { layout: "focus", bg: "cover", bgColor: "#8f8f8f", blur: true, lines: 5, fontSize: 32, iconSize: 56, radius: 22, karaoke: "fill", anim: "blur", width: 440, height: 600 }),
   p("minimal", "Без фона", { layout: "focus", bg: "none", lines: 3, align: "center", fontSize: 32, iconSize: 0, radius: 0, width: 620, height: 190 }),
 ];
 
@@ -121,3 +137,20 @@ export function textColorOf(s: LyricStyle): string {
   if (s.textColor !== "auto") return s.textColor;
   return s.bg === "color" ? readableOn(s.bgColor) : "#ffffff";
 }
+
+export const ANIM_NAMES: Record<LyricAnim, string> = {
+  slide: "Выезд снизу",
+  scroll: "Прокрутка",
+  fade: "Затухание",
+  zoom: "Увеличение",
+  blur: "Из размытия",
+  none: "Без анимации",
+};
+
+export const KARAOKE_NAMES: Record<LyricKaraoke, string> = {
+  none: "Выкл",
+  fill: "Заливка",
+  words: "По словам",
+  bounce: "Прыжок слова",
+  glow: "Свечение слова",
+};

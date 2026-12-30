@@ -5,7 +5,7 @@ import { Lock, Minus, Palette, Plus, X } from "lucide-react";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./lib/api";
-import { activeIndex, parseLrc } from "./lib/lrc";
+import { activeIndex, lineEnd, lineWords, parseLrc } from "./lib/lrc";
 import type { LyricsState } from "./lib/integrations";
 import type { Lyrics } from "./lib/types";
 import { LyricCard } from "./components/LyricCard";
@@ -108,6 +108,18 @@ function Overlay() {
   const current = texts.length ? (at >= 0 ? texts[at] : "♪") : status;
   const before = texts.length && at > 0 ? texts.slice(Math.max(0, at - 3), at) : [];
   const after = texts.length ? texts.slice(Math.max(0, at + 1), at + 7) : [];
+  // karaoke: how far into the current line we are
+  let progress = 0;
+  let words: ReturnType<typeof lineWords> | undefined;
+  if (lines.length && i >= 0) {
+    const L = lines[i];
+    const end = lineEnd(L.text, L.time, lines[i + 1]?.time, s?.duration ?? 0);
+    progress = Math.max(0, Math.min(1, (now - L.time) / Math.max(0.3, end - L.time)));
+    words = lineWords(L.text, L.time, end, L.words);
+  } else if (plain.length && s?.duration) {
+    const per = s.duration / plain.length;
+    progress = Math.max(0, Math.min(1, (now - pi * per) / per));
+  }
 
   const lock = async () => {
     setLocked(true);
@@ -121,7 +133,7 @@ function Overlay() {
         title={track?.title}
         artist={track?.artist}
         cover={track?.cover}
-        lines={{ before, current: current || " ", after }}
+        lines={{ before, current: current || " ", after, progress, words }}
         animKey={`${track?.id}-${at}`}
         dragRegion
       />

@@ -580,13 +580,38 @@ body.lyr #root { height: 100vh; }
 .lc-focus .lc-lines { justify-content: center; gap: 12px; }
 .lc-card .lc-lines { justify-content: flex-start; gap: 2px; }
 .lc-lines p { margin: 0; line-height: 1.18; overflow-wrap: anywhere; }
-.lc-cur { font-size: var(--lc-size); font-weight: 800; letter-spacing: -0.01em; animation: lc-in 0.28s ease-out; }
-.lc-card .lc-more { animation: none; }
+.lc-cur { font-size: var(--lc-size); font-weight: 800; letter-spacing: -0.01em; }
 .lc-side { font-size: calc(var(--lc-size) * 0.72); font-weight: 700; opacity: 0.45; transition: filter 0.3s, opacity 0.3s; }
 .lc-blur .lc-side { filter: blur(3px); opacity: 0.55; }
 .lc-glow p { text-shadow: 0 0 calc(var(--lc-size) * 0.35) color-mix(in srgb, var(--lc-fg) 55%, transparent), 0 0 2px color-mix(in srgb, var(--lc-fg) 40%, transparent); }
 .lc-glow.lc-bg-color { filter: saturate(1.15); }
-@keyframes lc-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* next line comes in */
+.lc-anim-slide .lc-now { animation: lc-slide 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lc-anim-scroll { animation: lc-scroll 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lc-anim-fade .lc-now { animation: lc-fade 0.45s ease-out; }
+.lc-anim-zoom .lc-now { animation: lc-zoom 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: var(--lc-origin, left) center; }
+.lc-center .lc-anim-zoom .lc-now { --lc-origin: center; }
+.lc-anim-blur .lc-now { animation: lc-unblur 0.5s ease-out; }
+@keyframes lc-slide { from { opacity: 0; transform: translateY(0.55em); } to { opacity: 1; transform: none; } }
+@keyframes lc-scroll { from { transform: translateY(calc(var(--lc-size) * 1.05)); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes lc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lc-zoom { from { opacity: 0.2; transform: scale(0.86); } to { opacity: 1; transform: none; } }
+@keyframes lc-unblur { from { opacity: 0.3; filter: blur(10px); } to { opacity: 1; filter: none; } }
+
+/* karaoke: words light up when they are sung */
+.lc-w { display: inline; transition: color 0.18s, opacity 0.18s, text-shadow 0.25s; }
+.lc-k-words .lc-w-todo, .lc-k-bounce .lc-w-todo, .lc-k-glow .lc-w-todo { opacity: 0.38; }
+.lc-k-words .lc-w-now, .lc-k-words .lc-w-done { color: var(--lc-hi); }
+.lc-k-fill .lc-w {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(90deg, var(--lc-hi) 0, var(--lc-hi) var(--w, 0%), color-mix(in srgb, var(--lc-fg) 38%, transparent) var(--w, 0%));
+}
+.lc-k-fill .lc-w-done { --w: 100%; }
+.lc-k-bounce .lc-w { display: inline-block; white-space: pre; transition: transform 0.18s, color 0.18s, opacity 0.18s; }
+.lc-k-bounce .lc-w-now { color: var(--lc-hi); transform: translateY(-0.16em) scale(1.06); }
+.lc-k-bounce .lc-w-done { color: var(--lc-hi); }
+.lc-k-glow .lc-w-now { color: var(--lc-hi); text-shadow: 0 0 0.45em var(--lc-hi), 0 0 0.12em var(--lc-hi); }
+.lc-k-glow .lc-w-done { color: color-mix(in srgb, var(--lc-hi) 70%, var(--lc-fg)); }
 
 /* ----- style editor ----- */
 .ls-preview { display: flex; justify-content: center; padding: 6px 0 4px; }
