@@ -1,12 +1,15 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Lock, Minus, PaintBucket, Plus, X } from "lucide-react";
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import { Lock, Minus, Palette, Plus, X } from "lucide-react";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./lib/api";
 import { activeIndex, parseLrc } from "./lib/lrc";
 import type { LyricsState } from "./lib/integrations";
 import type { Lyrics } from "./lib/types";
+import { LyricCard } from "./components/LyricCard";
+import { loadStyle, saveStyle, STYLE_KEY, type LyricStyle } from "./lib/lyricStyle";
 import "./styles/app.css";
 
 try {
@@ -17,31 +20,35 @@ try {
 }
 
 const win = getCurrentWindow();
-const PREF = "nota-lyr-overlay";
-interface Prefs {
-  size: number; // px of the current line
-  bg: boolean; // dark card behind the text
-}
-function loadPrefs(): Prefs {
-  try {
-    return { size: 30, bg: true, ...JSON.parse(localStorage.getItem(PREF) || "{}") };
-  } catch {
-    return { size: 30, bg: true };
-  }
-}
-
 function Overlay() {
   const [s, setS] = useState<LyricsState | null>(null);
   const [lyr, setLyr] = useState<Lyrics | null>(null);
   const [status, setStatus] = useState("");
   const [now, setNow] = useState(0);
-  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [style, setStyle] = useState<LyricStyle>(loadStyle);
   const [locked, setLocked] = useState(false);
   const got = useRef<{ state: LyricsState; at: number } | null>(null);
 
+  // style edited in the main window: live update (+ suggested window size for a preset)
   useEffect(() => {
-    localStorage.setItem(PREF, JSON.stringify(prefs));
-  }, [prefs]);
+    const onStorage = (e: StorageEvent) => e.key === STYLE_KEY && setStyle(loadStyle());
+    window.addEventListener("storage", onStorage);
+    const un = listen<LyricStyle>("lyr:style", (e) => setStyle(e.payload));
+    const unSize = listen<{ width: number; height: number }>("lyr:resize", (e) => {
+      win.setSize(new LogicalSize(e.payload.width, e.payload.height)).catch(() => {});
+    });
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      un.then((f) => f());
+      unSize.then((f) => f());
+    };
+  }, []);
+  const changeStyle = (f: (s: LyricStyle) => LyricStyle) =>
+    setStyle((prev) => {
+      const next = f(prev);
+      saveStyle(next);
+      return next;
+    });
 
   // player state from the main window
   useEffect(() => {
@@ -96,9 +103,11 @@ function Overlay() {
   // no timing: show plain lines spread over the song
   const pi = plain.length && s?.duration ? Math.min(plain.length - 1, Math.floor((now / s.duration) * plain.length)) : 0;
 
-  const prev = lines.length ? lines[i - 1]?.text : plain[pi - 1];
-  const cur = lines.length ? (i >= 0 ? lines[i].text || "♪" : "♪") : plain[pi];
-  const next = lines.length ? lines[i + 1]?.text : plain[pi + 1];
+  const texts = lines.length ? lines.map((l) => l.text) : plain;
+  const at = lines.length ? i : pi;
+  const current = texts.length ? (at >= 0 ? texts[at] : "♪") : status;
+  const before = texts.length && at > 0 ? texts.slice(Math.max(0, at - 3), at) : [];
+  const after = texts.length ? texts.slice(Math.max(0, at + 1), at + 7) : [];
 
   const lock = async () => {
     setLocked(true);
@@ -106,24 +115,26 @@ function Overlay() {
   };
 
   return (
-    <div
-      className={`lyr-card ${prefs.bg ? "with-bg" : ""} ${locked ? "locked" : ""}`}
-      style={{ ["--lyr-size" as string]: `${prefs.size}px` }}
-      data-tauri-drag-region
-    >
+    <div className={`lyr-wrap ${locked ? "locked" : ""}`} data-tauri-drag-region>
+      <LyricCard
+        style={style}
+        title={track?.title}
+        artist={track?.artist}
+        cover={track?.cover}
+        lines={{ before, current: current || " ", after }}
+        animKey={`${track?.id}-${at}`}
+        dragRegion
+      />
       {!locked && (
         <div className="lyr-tools">
-          <span className="ellipsis lyr-title" data-tauri-drag-region>
-            {track ? `${track.artist} — ${track.title}` : "Yarvi"}
-          </span>
-          <button className="icon-btn small" title="Меньше" onClick={() => setPrefs((p) => ({ ...p, size: Math.max(16, p.size - 2) }))}>
+          <button className="icon-btn small" title="Меньше" onClick={() => changeStyle((p) => ({ ...p, fontSize: Math.max(14, p.fontSize - 2) }))}>
             <Minus size={14} />
           </button>
-          <button className="icon-btn small" title="Больше" onClick={() => setPrefs((p) => ({ ...p, size: Math.min(64, p.size + 2) }))}>
+          <button className="icon-btn small" title="Больше" onClick={() => changeStyle((p) => ({ ...p, fontSize: Math.min(72, p.fontSize + 2) }))}>
             <Plus size={14} />
           </button>
-          <button className="icon-btn small" title="Фон" onClick={() => setPrefs((p) => ({ ...p, bg: !p.bg }))}>
-            <PaintBucket size={14} />
+          <button className="icon-btn small" title="Стиль: пресеты, цвета, размеры" onClick={() => emit("lyr:open-style").catch(() => {})}>
+            <Palette size={14} />
           </button>
           <button className="icon-btn small" title="Закрепить: окно перестанет мешать кликам" onClick={lock}>
             <Lock size={14} />
@@ -140,21 +151,6 @@ function Overlay() {
           </button>
         </div>
       )}
-      <div className="lyr-lines" data-tauri-drag-region>
-        {cur || status ? (
-          <>
-            <p className="lyr-side" data-tauri-drag-region>
-              {prev || " "}
-            </p>
-            <p className="lyr-cur" key={`${track?.id}-${lines.length ? i : pi}`} data-tauri-drag-region>
-              {cur || status}
-            </p>
-            <p className="lyr-side" data-tauri-drag-region>
-              {next || " "}
-            </p>
-          </>
-        ) : null}
-      </div>
       {!locked && <div className="lyr-resize" onMouseDown={() => win.startResizeDragging("SouthEast").catch(() => {})} />}
     </div>
   );

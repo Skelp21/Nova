@@ -5,6 +5,10 @@ import { api, errText } from "../lib/api";
 import { EQ_FREQS, EQ_PRESETS } from "../lib/audio";
 import { fmtTime, normKey } from "../lib/format";
 import { smartShuffle } from "../lib/shuffle";
+import { emit } from "@tauri-apps/api/event";
+import { FONT_NAMES, FONT_STACKS, LYRIC_PRESETS, loadStyle, PALETTE, saveStyle, type LyricFont, type LyricStyle } from "../lib/lyricStyle";
+import { openLyricsOverlay } from "../lib/integrations";
+import { LyricCard, SAMPLE_LINES } from "./LyricCard";
 import { genreCounts, genreOf, useGenres } from "../store/genres";
 import { usePlayer } from "../store/player";
 import { matchAll } from "../lib/importer";
@@ -580,6 +584,157 @@ function MixModal() {
   );
 }
 
+/** Style editor for the floating lyrics window: presets + fine tuning, live preview. */
+function LyricStyleModal() {
+  const [st, setSt] = useState<LyricStyle>(loadStyle);
+  const [presetId, setPresetId] = useState<string>("");
+  const track = usePlayer((s) => s.queue[s.index]);
+  const apply = (next: LyricStyle, resize = false) => {
+    setSt(next);
+    saveStyle(next);
+    emit("lyr:style", next).catch(() => {});
+    if (resize) emit("lyr:resize", { width: next.width, height: next.height }).catch(() => {});
+  };
+  const set = <K extends keyof LyricStyle>(k: K, v: LyricStyle[K]) => {
+    setPresetId("");
+    apply({ ...st, [k]: v });
+  };
+  const sample = { title: track?.title, artist: track?.artist, cover: track?.cover };
+
+  return (
+    <Shell title="Стиль текста поверх окон" wide>
+      <div className="ls-preview">
+        <div className="ls-preview-box" style={{ width: Math.min(st.width, 520), height: Math.min(st.height, 380) }}>
+          <LyricCard style={st} {...sample} lines={SAMPLE_LINES} />
+        </div>
+      </div>
+
+      <div className="muted small">Готовые стили</div>
+      <div className="ls-presets">
+        {LYRIC_PRESETS.map((pr) => (
+          <button
+            key={pr.id}
+            className={`ls-preset ${presetId === pr.id ? "on" : ""}`}
+            onClick={() => {
+              setPresetId(pr.id);
+              apply(pr.style, true);
+            }}
+          >
+            <div className="ls-thumb">
+              <div
+                className="ls-thumb-inner"
+                style={{
+                  width: pr.style.width,
+                  height: pr.style.height,
+                  transform: `scale(${Math.min(110 / pr.style.width, 96 / pr.style.height)})`,
+                }}
+              >
+                <LyricCard style={pr.style} {...sample} lines={SAMPLE_LINES} />
+              </div>
+            </div>
+            <span className="small">{pr.name}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="ls-grid">
+        <label>Вид</label>
+        <div className="row gap wrap">
+          {(["card", "focus"] as const).map((v) => (
+            <button key={v} className={`chip ${st.layout === v ? "on" : ""}`} onClick={() => set("layout", v)}>
+              {v === "card" ? "Карточка" : "Строка в центре"}
+            </button>
+          ))}
+        </div>
+
+        <label>Фон</label>
+        <div className="row gap wrap">
+          {(["color", "cover", "none"] as const).map((v) => (
+            <button key={v} className={`chip ${st.bg === v ? "on" : ""}`} onClick={() => set("bg", v)}>
+              {v === "color" ? "Цвет" : v === "cover" ? "Размытая обложка" : "Прозрачный"}
+            </button>
+          ))}
+        </div>
+
+        <label>{st.bg === "cover" ? "Оттенок" : "Цвет фона"}</label>
+        <div className="row gap wrap">
+          {PALETTE.map((c) => (
+            <button key={c} className={`ls-swatch ${st.bgColor === c ? "on" : ""}`} style={{ background: c }} onClick={() => set("bgColor", c)} />
+          ))}
+          <input type="color" className="ls-color" value={st.bgColor} onChange={(e) => set("bgColor", e.target.value)} />
+        </div>
+
+        <label>Цвет текста</label>
+        <div className="row gap wrap">
+          <button className={`chip ${st.textColor === "auto" ? "on" : ""}`} onClick={() => set("textColor", "auto")}>
+            Авто
+          </button>
+          {["#ffffff", "#111111", "#f3d9ff", "#ffe27a", "#9ee7ff", "#ff8fa3"].map((c) => (
+            <button key={c} className={`ls-swatch ${st.textColor === c ? "on" : ""}`} style={{ background: c }} onClick={() => set("textColor", c)} />
+          ))}
+          <input
+            type="color"
+            className="ls-color"
+            value={st.textColor === "auto" ? "#ffffff" : st.textColor}
+            onChange={(e) => set("textColor", e.target.value)}
+          />
+        </div>
+
+        <label>Размер текста: {st.fontSize}</label>
+        <input type="range" min={14} max={72} value={st.fontSize} onChange={(e) => set("fontSize", +e.target.value)} />
+
+        <label>Обложка: {st.iconSize ? st.iconSize : "скрыта"}</label>
+        <input type="range" min={0} max={110} step={2} value={st.iconSize} onChange={(e) => set("iconSize", +e.target.value)} />
+
+        <label>Скругление углов: {st.radius}</label>
+        <input type="range" min={0} max={40} value={st.radius} onChange={(e) => set("radius", +e.target.value)} />
+
+        <label>Строк на экране: {st.lines}</label>
+        <input type="range" min={1} max={7} value={st.lines} onChange={(e) => set("lines", +e.target.value)} />
+
+        <label>Шрифт</label>
+        <div className="row gap wrap">
+          {(Object.keys(FONT_NAMES) as LyricFont[]).map((f) => (
+            <button key={f} className={`chip ${st.font === f ? "on" : ""}`} style={{ fontFamily: FONT_STACKS[f] }} onClick={() => set("font", f)}>
+              {FONT_NAMES[f]}
+            </button>
+          ))}
+        </div>
+
+        <label>Выравнивание</label>
+        <div className="row gap wrap">
+          <button className={`chip ${st.align === "left" ? "on" : ""}`} onClick={() => set("align", "left")}>
+            Слева
+          </button>
+          <button className={`chip ${st.align === "center" ? "on" : ""}`} onClick={() => set("align", "center")}>
+            По центру
+          </button>
+        </div>
+
+        <label>Эффекты</label>
+        <div className="row gap wrap">
+          <button className={`chip ${st.blur ? "on" : ""}`} onClick={() => set("blur", !st.blur)}>
+            Блюр соседних строк
+          </button>
+          <button className={`chip ${st.glow ? "on" : ""}`} onClick={() => set("glow", !st.glow)}>
+            Свечение
+          </button>
+          <button className={`chip ${st.vignette ? "on" : ""}`} onClick={() => set("vignette", !st.vignette)}>
+            Затемнение краёв
+          </button>
+        </div>
+      </div>
+
+      <div className="modal-actions">
+        <span className="muted small grow">Изменения сразу видны в окне с текстом</span>
+        <button className="btn ghost" onClick={() => openLyricsOverlay().catch((e) => toast(errText(e), "error"))}>
+          Открыть окно с текстом
+        </button>
+      </div>
+    </Shell>
+  );
+}
+
 export function Modals() {
   const modal = useUi((s) => s.modal);
   if (!modal) return null;
@@ -612,5 +767,7 @@ export function Modals() {
       return <LinkPlaylist id={modal.id} />;
     case "mix":
       return <MixModal />;
+    case "lyricStyle":
+      return <LyricStyleModal />;
   }
 }

@@ -207,6 +207,19 @@ function lyricsOverlaySync() {
   listen("lyr:bye", () => {
     open = false;
   });
+  // palette button in the floating window: open the style editor here
+  listen("lyr:open-style", async () => {
+    useUi.getState().openModal({ type: "lyricStyle" });
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const w = getCurrentWindow();
+      await w.unminimize();
+      await w.show();
+      await w.setFocus();
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
 /** Opens the always-on-top lyrics window (or unlocks it if it was locked). */

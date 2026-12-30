@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Loader2, PictureInPicture2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Palette, PictureInPicture2, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../lib/api";
 import { openLyricsOverlay } from "../lib/integrations";
@@ -161,6 +161,11 @@ export function RightPanel() {
             onClick={() => openLyricsOverlay().catch((e) => toast(errText(e), "error"))}
           >
             <PictureInPicture2 size={16} />
+          </button>
+        )}
+        {panel === "lyrics" && !isMobile && (
+          <button className="icon-btn small" title="Стиль текста: пресеты, цвета, размеры" onClick={() => useUi.getState().openModal({ type: "lyricStyle" })}>
+            <Palette size={16} />
           </button>
         )}
         <button className="icon-btn small" onClick={() => setPanel(null)}>

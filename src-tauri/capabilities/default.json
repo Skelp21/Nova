@@ -19,6 +19,8 @@
     "dialog:default",
     "opener:default",
     "core:window:allow-set-ignore-cursor-events",
-    "core:window:allow-start-resize-dragging"
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-set-size",
+    "core:window:allow-unminimize"
   ]
 }

@@ -21,7 +21,8 @@ export type Modal =
   | { type: "import" }
   | { type: "trackInfo"; track: Track }
   | { type: "linkPlaylist"; id: string }
-  | { type: "mix" };
+  | { type: "mix" }
+  | { type: "lyricStyle" };
 
 export interface MenuState {
   x: number;
