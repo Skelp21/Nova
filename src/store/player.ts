@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api, errText } from "../lib/api";
 import { engine } from "../lib/audio";
 import { smartShuffle } from "../lib/shuffle";
-import { sourceName, type Source, type Track } from "../lib/types";
+import { sourceName, type Source, type StreamInfo, type Track } from "../lib/types";
 import { best } from "../lib/importer";
 import { useLibrary } from "./library";
 import { useSettings } from "./settings";
@@ -314,6 +314,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0, fresh = false) {
   const track = usePlayer.getState().current();
   if (!track) return;
   const token = ++loadToken;
+  preloadedId = "";
   usePlayer.setState({ loading: true, position: startAt, duration: track.duration, buffered: 0 });
   engine.pause();
   try {
@@ -348,19 +349,55 @@ async function loadCurrent(autoplay: boolean, startAt = 0, fresh = false) {
   maybeExtendWave();
 }
 
-/** Resolves the next track's stream in the background so switching is instant. */
+/**
+ * Next track, made instant:
+ * 1) a few seconds after a song starts, its link is resolved (cached in Rust);
+ * 2) ~40 s before the end, the idle audio deck starts buffering the audio itself,
+ *    so when the song ends the next one starts right away.
+ */
+const PRELOAD_BEFORE_END = 40; // seconds
 let prefetchedId = "";
+let preloadedId = "";
+let nextStream: { id: string; stream: StreamInfo } | null = null;
+
+function nextTrack(): Track | undefined {
+  const { queue, index, repeat } = usePlayer.getState();
+  if (repeat === "one") return undefined;
+  const n = queue[index + 1];
+  return n && !n.unavailable ? n : undefined;
+}
+
 function prefetchNext() {
-  const { queue, index } = usePlayer.getState();
-  const next = queue[index + 1];
-  if (!next || next.unavailable || next.id === prefetchedId) return;
+  const next = nextTrack();
+  if (!next || next.id === prefetchedId) return;
   prefetchedId = next.id;
-  if (useLibrary.getState().downloads[next.id]) return;
+  const local = useLibrary.getState().downloads[next.id]?.path;
   setTimeout(() => {
-    api.resolveStream(next).catch(() => {
-      prefetchedId = ""; // try again next time
-    });
-  }, 3000);
+    if (nextTrack()?.id !== next.id) return;
+    api
+      .resolveStream(next, local)
+      .then((stream) => {
+        nextStream = { id: next.id, stream };
+        maybePreload(); // short songs: may already be near the end
+      })
+      .catch(() => {
+        prefetchedId = ""; // try again next time
+      });
+  }, 2500);
+}
+
+function maybePreload() {
+  const el = engine.el;
+  const next = nextTrack();
+  if (!next || preloadedId === next.id) return;
+  if (!nextStream || nextStream.id !== next.id) {
+    prefetchNext(); // queue changed (wave extended, shuffle, edits): resolve the new next track
+    return;
+  }
+  const left = (isFinite(el.duration) ? el.duration : usePlayer.getState().duration) - el.currentTime;
+  if (!(left > 0 && left <= PRELOAD_BEFORE_END)) return;
+  preloadedId = next.id;
+  engine.preload(nextStream.stream);
 }
 
 /** Network switched (Wi-Fi <-> mobile): old links are dead, re-fetch what's playing. */
@@ -384,7 +421,6 @@ function onNetworkChange() {
 
 /** Wires the audio element to the store. Call once in the main window. */
 export function bindEngine() {
-  const el = engine.el;
   const s = useSettings.getState();
   engine.setVolume(s.volume, s.muted);
   engine.setRate(s.rate);
@@ -395,26 +431,34 @@ export function bindEngine() {
     if (n.eq !== p.eq) engine.setEq(n.eq);
   });
 
+  window.addEventListener("online", onNetworkChange);
+  (navigator as any).connection?.addEventListener?.("change", onNetworkChange);
+
+  // Two audio decks: events from the idle (preloading) deck are ignored.
+  const el = () => engine.el;
+  const on = (type: string, fn: () => void) => {
+    for (const d of engine.elements) d.addEventListener(type, (e) => e.target === engine.el && fn());
+  };
   let lastPos = 0;
-  el.addEventListener("timeupdate", () => {
-    const t = el.currentTime;
+  on("timeupdate", () => {
+    const t = el().currentTime;
     if (Math.abs(t - lastPos) >= 0.25) {
       lastPos = t;
       usePlayer.setState({ position: t });
     }
+    maybePreload();
   });
-  el.addEventListener("durationchange", () => {
-    if (isFinite(el.duration) && el.duration > 0) usePlayer.setState({ duration: el.duration });
+  on("durationchange", () => {
+    if (isFinite(el().duration) && el().duration > 0) usePlayer.setState({ duration: el().duration });
   });
-  el.addEventListener("progress", () => {
-    if (el.buffered.length) usePlayer.setState({ buffered: el.buffered.end(el.buffered.length - 1) });
+  on("progress", () => {
+    const b = el().buffered;
+    if (b.length) usePlayer.setState({ buffered: b.end(b.length - 1) });
   });
-  window.addEventListener("online", onNetworkChange);
-  (navigator as any).connection?.addEventListener?.("change", onNetworkChange);
-  el.addEventListener("play", () => usePlayer.setState({ playing: true }));
-  el.addEventListener("pause", () => usePlayer.setState({ playing: false }));
-  el.addEventListener("waiting", () => usePlayer.setState({ loading: true }));
-  el.addEventListener("playing", () => {
+  on("play", () => usePlayer.setState({ playing: true }));
+  on("pause", () => usePlayer.setState({ playing: false }));
+  on("waiting", () => usePlayer.setState({ loading: true }));
+  on("playing", () => {
     clearTimeout(startTimer);
     failStreak = 0;
     usePlayer.setState({ loading: false, playing: true });
@@ -422,11 +466,11 @@ export function bindEngine() {
     if (cur) refreshed.delete(cur.id); // it works now: allow another refresh later
     prefetchNext();
   });
-  el.addEventListener("canplay", () => usePlayer.setState({ loading: false }));
-  el.addEventListener("ended", () => usePlayer.getState().next(true));
-  el.addEventListener("error", () => {
+  on("canplay", () => usePlayer.setState({ loading: false }));
+  on("ended", () => usePlayer.getState().next(true));
+  on("error", () => {
     const t = usePlayer.getState().current();
-    if (!t || !el.src) return;
+    if (!t || !el().src) return;
     onTrackFailed(t, "поток не загрузился");
   });
 }

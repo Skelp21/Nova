@@ -1,11 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AccountsStatus, ImportedPlaylist, Lyrics, Source, StreamInfo, Track } from "./types";
 
+const inflight = new Map<string, Promise<StreamInfo>>();
+
 export const api = {
   search: (source: Source, query: string, limit = 30) => invoke<Track[]>("search", { source, query, limit }),
   networkChanged: () => invoke<void>("network_changed"),
-  resolveStream: (track: Track, localPath?: string, fresh = false) =>
-    invoke<StreamInfo>("resolve_stream", { track, localPath: localPath ?? null, fresh }),
+  /** Same track asked twice at once (prefetch + play) -> one request. */
+  resolveStream: (track: Track, localPath?: string, fresh = false): Promise<StreamInfo> => {
+    const key = `${track.id}|${localPath ?? ""}`;
+    if (!fresh) {
+      const p = inflight.get(key);
+      if (p) return p;
+    }
+    const p = invoke<StreamInfo>("resolve_stream", { track, localPath: localPath ?? null, fresh }).finally(() => {
+      if (inflight.get(key) === p) inflight.delete(key);
+    });
+    inflight.set(key, p);
+    return p;
+  },
   radio: (track: Track) => invoke<Track[]>("radio", { track }),
   lyrics: (title: string, artist: string, duration: number) => invoke<Lyrics>("lyrics", { title, artist, duration }),
 

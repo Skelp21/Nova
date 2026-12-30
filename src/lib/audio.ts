@@ -23,29 +23,54 @@ export interface EqState {
 }
 
 /**
- * The single audio element of the app, routed through Web Audio:
- * element -> preamp -> 10 biquad bands -> output.
+ * Two audio elements ("decks") routed through one Web Audio chain:
+ * deck -> preamp -> 10 biquad bands -> output.
+ * The active deck plays; the other one silently buffers the NEXT track so that
+ * switching tracks is instant (no waiting for the network after a song ends).
  * The graph is built lazily on first play (needs a user gesture).
  */
 class AudioEngine {
-  readonly el: HTMLAudioElement;
+  private decks: [HTMLAudioElement, HTMLAudioElement];
+  private active = 0;
+  /** What the idle deck has preloaded (a key, usually the stream URL), "" if nothing. */
+  private preloadedKey = "";
   private hls: Hls | null = null;
   private ctx: AudioContext | null = null;
   private preamp: GainNode | null = null;
   private filters: BiquadFilterNode[] = [];
   private eq: EqState = { enabled: false, preamp: 0, bands: EQ_FREQS.map(() => 0) };
+  private volume = 1;
+  private rate = 1;
 
   constructor() {
-    this.el = new Audio();
-    this.el.crossOrigin = "anonymous";
-    this.el.preload = "auto";
+    const make = () => {
+      const a = new Audio();
+      a.crossOrigin = "anonymous";
+      a.preload = "auto";
+      return a;
+    };
+    this.decks = [make(), make()];
+  }
+
+  /** The deck that is playing now (changes when a preloaded track starts). */
+  get el(): HTMLAudioElement {
+    return this.decks[this.active];
+  }
+
+  /** Both decks, for attaching event listeners (check `e.target === engine.el`). */
+  get elements(): readonly HTMLAudioElement[] {
+    return this.decks;
+  }
+
+  private get idle(): HTMLAudioElement {
+    return this.decks[1 - this.active];
   }
 
   private ensureGraph() {
     if (this.ctx) return;
     const ctx = new AudioContext({ latencyHint: "playback" });
-    const src = ctx.createMediaElementSource(this.el);
     const pre = ctx.createGain();
+    for (const d of this.decks) ctx.createMediaElementSource(d).connect(pre);
     const filters = EQ_FREQS.map((f, i) => {
       const b = ctx.createBiquadFilter();
       b.type = i === 0 ? "lowshelf" : i === EQ_FREQS.length - 1 ? "highshelf" : "peaking";
@@ -53,7 +78,6 @@ class AudioEngine {
       b.Q.value = 1.1;
       return b;
     });
-    src.connect(pre);
     let node: AudioNode = pre;
     for (const f of filters) {
       node.connect(f);
@@ -79,16 +103,57 @@ class AudioEngine {
     this.applyEq();
   }
 
+  private static clear(a: HTMLAudioElement) {
+    a.pause();
+    a.removeAttribute("src");
+    a.load();
+  }
+
+  /** Start buffering the next track on the idle deck (plain streams only, not HLS). */
+  preload(stream: StreamInfo) {
+    if (stream.kind === "hls") return;
+    if (this.preloadedKey === stream.url) return;
+    const d = this.idle;
+    this.preloadedKey = stream.url;
+    d.volume = this.el.volume;
+    d.playbackRate = this.rate;
+    d.src = stream.url;
+    d.load();
+  }
+
+  /** True if the idle deck holds this stream and it hasn't failed. */
+  hasPreloaded(stream: StreamInfo): boolean {
+    return stream.kind !== "hls" && this.preloadedKey === stream.url && !this.idle.error;
+  }
+
+  dropPreload() {
+    if (!this.preloadedKey) return;
+    this.preloadedKey = "";
+    AudioEngine.clear(this.idle);
+  }
+
   load(stream: StreamInfo) {
     this.hls?.destroy();
     this.hls = null;
+    if (this.hasPreloaded(stream)) {
+      // instant switch: the idle deck already has the data
+      const old = this.el;
+      this.active = 1 - this.active;
+      this.preloadedKey = "";
+      this.el.currentTime = 0;
+      AudioEngine.clear(old);
+      this.applyVolume();
+      return;
+    }
+    this.dropPreload();
     if (stream.kind === "hls" && Hls.isSupported()) {
       const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+      const el = this.el;
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) this.el.dispatchEvent(new Event("error"));
+        if (data.fatal) el.dispatchEvent(new Event("error"));
       });
       hls.loadSource(stream.url);
-      hls.attachMedia(this.el);
+      hls.attachMedia(el);
       this.hls = hls;
     } else {
       this.el.src = stream.url;
@@ -109,23 +174,30 @@ class AudioEngine {
   stop() {
     this.hls?.destroy();
     this.hls = null;
-    this.el.pause();
-    this.el.removeAttribute("src");
-    this.el.load();
+    AudioEngine.clear(this.el);
   }
 
   seek(t: number) {
     if (isFinite(t)) this.el.currentTime = Math.max(0, t);
   }
 
+  private applyVolume() {
+    for (const d of this.decks) {
+      d.volume = this.volume;
+      d.playbackRate = this.rate;
+      d.preservesPitch = true;
+    }
+  }
+
   setVolume(v: number, muted: boolean) {
     // Perceptual curve: slider 50% ≈ -12 dB.
-    this.el.volume = muted ? 0 : Math.min(1, Math.max(0, v * v));
+    this.volume = muted ? 0 : Math.min(1, Math.max(0, v * v));
+    this.applyVolume();
   }
 
   setRate(r: number) {
-    this.el.playbackRate = r;
-    this.el.preservesPitch = true;
+    this.rate = r;
+    this.applyVolume();
   }
 }
 
