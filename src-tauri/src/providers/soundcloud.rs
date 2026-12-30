@@ -177,7 +177,7 @@ async fn full_tracks(items: &[Value]) -> Result<Vec<Track>, String> {
 /// - m.soundcloud.com / www. -> soundcloud.com, drops ?si=…&utm_… and trailing "/".
 async fn canonical_link(text: &str) -> Result<String, String> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(r"(?i)(https?://)?([a-z0-9.-]*soundcloud\.(com|app\.goo\.gl)/[^\s<>\"']*)").unwrap());
+    let re = RE.get_or_init(|| regex::Regex::new(r#"(?i)(https?://)?([a-z0-9.-]*soundcloud\.(com|app\.goo\.gl)/[^\s<>"']*)"#).unwrap());
     let caps = re.captures(text).ok_or("Нужна ссылка на SoundCloud (плейлист, альбом, лайки или трек)")?;
     let mut url = format!("https://{}", &caps[2]);
     let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_lowercase)).unwrap_or_default();
