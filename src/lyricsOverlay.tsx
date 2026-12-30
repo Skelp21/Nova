@@ -1,11 +1,12 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { Lock, Minus, Palette, Plus, X } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Lock, Minus, Palette, Plus, X } from "lucide-react";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./lib/api";
-import { activeIndex, lineEnd, lineWords, parseLrc } from "./lib/lrc";
+import { activeIndex, lineEnd, lineWords, parseLrc, songPace } from "./lib/lrc";
+import { fmtOffset, getOffset, OFFSET_KEY, setOffset } from "./lib/lyricOffset";
 import type { LyricsState } from "./lib/integrations";
 import type { Lyrics } from "./lib/types";
 import { LyricCard } from "./components/LyricCard";
@@ -71,26 +72,32 @@ function Overlay() {
 
   // lyrics for the current track
   const track = s?.track;
+  // real audio length (a video version may differ from the catalogue length)
+  const durKey = s?.duration ? Math.round(s.duration / 5) : 0;
   useEffect(() => {
     setLyr(null);
     if (!track) return setStatus("Ничего не играет");
     let alive = true;
     setStatus("Ищу текст…");
     api
-      .lyrics(track.title, track.artist, track.duration)
+      .lyrics(track.title, track.artist, Math.round(s?.duration || track.duration))
       .then((l) => alive && (setLyr(l), setStatus(l.synced || l.plain ? "" : "Текст не найден")))
       .catch(() => alive && setStatus("Текст не найден"));
     return () => {
       alive = false;
     };
-  }, [track?.id]);
+  }, [track?.id, durKey]);
 
   // smooth clock between updates from the main window
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       const g = got.current;
-      if (g) setNow(g.state.position + (g.state.playing ? (performance.now() - g.at) / 1000 : 0));
+      if (g) {
+        // extrapolate between updates, but never more than ~1.5 s (updates come every second)
+        const dt = g.state.playing ? Math.min(1.5, (performance.now() - g.at) / 1000) * (g.state.rate || 1) : 0;
+        setNow(g.state.position + dt);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -98,10 +105,26 @@ function Overlay() {
   }, []);
 
   const lines = useMemo(() => (lyr?.synced ? parseLrc(lyr.synced) : []), [lyr]);
-  const i = lines.length ? activeIndex(lines, now) : -1;
+  const pace = useMemo(() => songPace(lines), [lines]);
+  // manual sync correction for this track (+ = text later)
+  const [offset, setOff] = useState(0);
+  useEffect(() => setOff(getOffset(track?.id)), [track?.id]);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => e.key === OFFSET_KEY && setOff(getOffset(track?.id));
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [track?.id]);
+  const nudge = (d: number) => {
+    if (!track) return;
+    const v = offset + d;
+    setOffset(track.id, v);
+    setOff(getOffset(track.id));
+  };
+  const t = now - offset;
+  const i = lines.length ? activeIndex(lines, t) : -1;
   const plain = !lines.length && lyr?.plain ? lyr.plain.split("\n").filter((l) => l.trim()) : [];
   // no timing: show plain lines spread over the song
-  const pi = plain.length && s?.duration ? Math.min(plain.length - 1, Math.floor((now / s.duration) * plain.length)) : 0;
+  const pi = plain.length && s?.duration ? Math.min(plain.length - 1, Math.max(0, Math.floor((t / s.duration) * plain.length))) : 0;
 
   const texts = lines.length ? lines.map((l) => l.text) : plain;
   const at = lines.length ? i : pi;
@@ -111,12 +134,12 @@ function Overlay() {
   let words: ReturnType<typeof lineWords> | undefined;
   if (lines.length && i >= 0) {
     const L = lines[i];
-    const end = lineEnd(L.text, L.time, lines[i + 1]?.time, s?.duration ?? 0);
-    progress = Math.max(0, Math.min(1, (now - L.time) / Math.max(0.3, end - L.time)));
+    const end = lineEnd(L.text, L.time, lines[i + 1]?.time, s?.duration ?? 0, pace);
+    progress = Math.max(0, Math.min(1, (t - L.time) / Math.max(0.3, end - L.time)));
     words = lineWords(L.text, L.time, end, L.words);
   } else if (plain.length && s?.duration) {
     const per = s.duration / plain.length;
-    progress = Math.max(0, Math.min(1, (now - pi * per) / per));
+    progress = Math.max(0, Math.min(1, (t - pi * per) / per));
   }
 
   const lock = async () => {
@@ -136,6 +159,15 @@ function Overlay() {
       />
       {!locked && (
         <div className="lyr-tools">
+          <button className="icon-btn small" title="Текст раньше (если опаздывает)" onClick={() => nudge(-0.25)}>
+            <ChevronsLeft size={14} />
+          </button>
+          <span className="lyr-offset" title="Сдвиг текста для этого трека. Двойной клик — сброс" onDoubleClick={() => track && (setOffset(track.id, 0), setOff(0))}>
+            {fmtOffset(offset)}
+          </span>
+          <button className="icon-btn small" title="Текст позже (если спешит)" onClick={() => nudge(0.25)}>
+            <ChevronsRight size={14} />
+          </button>
           <button className="icon-btn small" title="Меньше" onClick={() => changeStyle((p) => ({ ...p, fontSize: Math.max(14, p.fontSize - 2) }))}>
             <Minus size={14} />
           </button>

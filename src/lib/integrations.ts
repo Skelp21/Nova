@@ -166,9 +166,11 @@ function downloadProgress() {
 
 export interface LyricsState {
   track: Track | null;
+  /** Really moving: playing and not waiting for data. */
   playing: boolean;
   position: number;
   duration: number;
+  rate: number;
 }
 
 /** Feeds the floating lyrics window (only while it is open). */
@@ -180,9 +182,13 @@ function lyricsOverlaySync() {
     if (!open) return;
     const s = usePlayer.getState();
     const t = s.current() ?? null;
-    const state: LyricsState = { track: t, playing: s.playing, position: engine.el.currentTime || s.position, duration: s.duration };
-    // the window runs its own clock: resend on track/play/pause changes and every ~2 s
-    const key = `${t?.id}|${state.playing}|${Math.floor(state.position / 2)}|${state.duration}`;
+    const el = engine.el;
+    const moving = s.playing && !s.loading && !el.paused && el.readyState >= 3;
+    const dur = isFinite(el.duration) && el.duration > 0 ? el.duration : s.duration;
+    const state: LyricsState = { track: t, playing: moving, position: el.currentTime || s.position, duration: dur, rate: el.playbackRate || 1 };
+    // the window runs its own clock between updates: resend on track/play/pause/buffering
+    // changes and every second, so it never drifts
+    const key = `${t?.id}|${state.playing}|${Math.floor(state.position)}|${Math.round(dur)}|${state.rate}`;
     if (!force && key === last) return;
     last = key;
     emit("lyr:state", state).catch(() => {});

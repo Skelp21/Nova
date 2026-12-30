@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Loader2, Palette, PictureInPicture2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, Loader2, Palette, PictureInPicture2, Trash2, X } from "lucide-react";
+import { fmtOffset, getOffset, setOffset } from "../lib/lyricOffset";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../lib/api";
 import { openLyricsOverlay } from "../lib/integrations";
@@ -74,7 +75,24 @@ const lyricsCache = new Map<string, Lyrics>();
 export function LyricsView() {
   const track = usePlayer((s) => s.queue[s.index] ?? null);
   const position = usePlayer((s) => s.position);
+  const duration = usePlayer((s) => s.duration);
   const [data, setData] = useState<Lyrics | null>(null);
+  const [offset, setOff] = useState(0);
+  useEffect(() => setOff(getOffset(track?.id)), [track?.id]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ trackId: string; value: number }>).detail;
+      if (d.trackId === track?.id) setOff(d.value);
+    };
+    const onStorage = () => setOff(getOffset(track?.id));
+    window.addEventListener("lyr-offset", on);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("lyr-offset", on);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [track?.id]);
+  const nudge = (d: number) => track && setOffset(track.id, offset + d);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -86,7 +104,7 @@ export function LyricsView() {
     setLoading(true);
     setData(null);
     api
-      .lyrics(track.title, track.artist, track.duration)
+      .lyrics(track.title, track.artist, Math.round(duration || track.duration))
       .then((l) => {
         lyricsCache.set(track.id, l);
         if (alive) setData(l);
@@ -99,7 +117,7 @@ export function LyricsView() {
   }, [track?.id]);
 
   const lines = useMemo(() => (data?.synced ? parseLrc(data.synced) : []), [data]);
-  const active = lines.length ? activeIndex(lines, position) : -1;
+  const active = lines.length ? activeIndex(lines, position - offset) : -1;
 
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>(`[data-i="${active}"]`);
@@ -113,20 +131,37 @@ export function LyricsView() {
         <Loader2 className="spin" /> Ищу текст…
       </div>
     );
+  const sync = (
+    <div className="lyr-sync">
+      <span className="muted small grow">Синхронизация</span>
+      <button className="icon-btn small" title="Текст раньше (если опаздывает)" onClick={() => nudge(-0.25)}>
+        <ChevronsLeft size={15} />
+      </button>
+      <span className="small lyr-sync-val" title="Двойной клик — сброс" onDoubleClick={() => track && setOffset(track.id, 0)}>
+        {fmtOffset(offset)}
+      </span>
+      <button className="icon-btn small" title="Текст позже (если спешит)" onClick={() => nudge(0.25)}>
+        <ChevronsRight size={15} />
+      </button>
+    </div>
+  );
   if (lines.length)
     return (
+      <>
+      {sync}
       <div className="panel-body lyrics" ref={box}>
         {lines.map((l, i) => (
           <p
             key={i}
             data-i={i}
             className={i === active ? "on" : i < active ? "past" : ""}
-            onClick={() => usePlayer.getState().seek(l.time)}
+            onClick={() => usePlayer.getState().seek(Math.max(0, l.time + offset))}
           >
             {l.text || "♪"}
           </p>
         ))}
       </div>
+      </>
     );
   if (data?.plain)
     return (

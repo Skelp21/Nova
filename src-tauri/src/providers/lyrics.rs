@@ -48,14 +48,21 @@ pub async fn find(title: &str, artist: &str, duration: u32) -> Result<Lyrics, St
         .await
         .map_err(err)?;
     let arr = list.as_array().cloned().unwrap_or_default();
-    // Prefer synced lyrics with a duration close to ours.
+    // Best match: synced lyrics first, then the version whose length is closest to
+    // ours (a radio edit or a video version has different timings).
+    let score = |x: &Value| -> f64 {
+        let d = x.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0);
+        let synced = x.get("syncedLyrics").map_or(false, |s| s.as_str().map_or(false, |t| !t.trim().is_empty()));
+        let diff = if duration == 0 { 0.0 } else { (d - duration as f64).abs() };
+        (if synced { 0.0 } else { 10_000.0 }) + diff
+    };
     let pick = arr
         .iter()
-        .filter(|x| {
+        .filter(|x| duration == 0 || {
             let d = x.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0);
-            duration == 0 || (d - duration as f64).abs() < 8.0
+            (d - duration as f64).abs() < 15.0
         })
-        .max_by_key(|x| x.get("syncedLyrics").map_or(false, |s| s.is_string()) as u8)
+        .min_by(|a, b| score(a).partial_cmp(&score(b)).unwrap_or(std::cmp::Ordering::Equal))
         .or(arr.first());
     Ok(pick.map(to_lyrics).unwrap_or_default())
 }

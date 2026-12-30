@@ -92,13 +92,31 @@ export function lineWords(text: string, start: number, end: number, words?: LrcW
 }
 
 /**
- * How long the line is actually sung: until the next line, but no longer than
- * its length suggests (so an instrumental pause doesn't stretch the highlight).
+ * This song's singing pace: seconds per letter, from the gaps between lines
+ * (median, so pauses and instrumentals don't skew it). Rap ≈ 0.05, ballads ≈ 0.12.
  */
-export function lineEnd(text: string, start: number, nextStart: number | undefined, songEnd: number): number {
-  const est = Math.max(1.6, text.replace(/\s/g, "").length * 0.085 + 0.6);
-  const limit = nextStart ?? Math.min(songEnd || start + est, start + est * 1.5);
-  return Math.min(limit, start + est * 1.5);
+export function songPace(lines: LrcLine[]): number {
+  const r: number[] = [];
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const chars = lines[i].text.replace(/\s/g, "").length;
+    const gap = lines[i + 1].time - lines[i].time;
+    if (chars >= 4 && gap > 0.4 && gap < 12) r.push(gap / chars);
+  }
+  if (r.length < 3) return 0.085;
+  r.sort((a, b) => a - b);
+  return Math.max(0.03, Math.min(0.2, r[Math.floor(r.length / 2)]));
+}
+
+/**
+ * How long the line is actually sung: until the next line, but not across a long
+ * pause (instrumental) — there the line ends when its words, at this song's pace, are done.
+ */
+export function lineEnd(text: string, start: number, nextStart: number | undefined, songEnd: number, pace = 0.085): number {
+  const est = Math.max(1.2, text.replace(/\s/g, "").length * pace * 1.05 + 0.3);
+  const next = nextStart ?? (songEnd > start ? songEnd : start + est);
+  const gap = next - start;
+  // a little breath before the next line
+  return gap <= est * 1.6 ? start + Math.max(0.3, gap - Math.min(0.25, gap * 0.1)) : start + est;
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
