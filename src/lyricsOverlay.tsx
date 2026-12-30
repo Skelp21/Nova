@@ -105,9 +105,7 @@ function Overlay() {
 
   const texts = lines.length ? lines.map((l) => l.text) : plain;
   const at = lines.length ? i : pi;
-  const current = texts.length ? (at >= 0 ? texts[at] : "♪") : status;
-  const before = texts.length && at > 0 ? texts.slice(Math.max(0, at - 3), at) : [];
-  const after = texts.length ? texts.slice(Math.max(0, at + 1), at + 7) : [];
+
   // karaoke: how far into the current line we are
   let progress = 0;
   let words: ReturnType<typeof lineWords> | undefined;
@@ -133,8 +131,7 @@ function Overlay() {
         title={track?.title}
         artist={track?.artist}
         cover={track?.cover}
-        lines={{ before, current: current || " ", after, progress, words }}
-        animKey={`${track?.id}-${at}`}
+        lines={{ texts, index: at, status, progress, words }}
         dragRegion
       />
       {!locked && (

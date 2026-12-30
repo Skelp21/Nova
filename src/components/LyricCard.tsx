@@ -1,12 +1,15 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { lineWords, type SungWord } from "../lib/lrc";
 import { FONT_STACKS, textColorOf, type LyricStyle } from "../lib/lyricStyle";
 import { sizedCover } from "./Cover";
 
 export interface LyricLines {
-  before: string[];
-  current: string;
-  after: string[];
+  /** All lines of the song (or a sample). */
+  texts: string[];
+  /** Index of the line being sung now (-1 = before the first line). */
+  index: number;
+  /** Shown when there are no lines (searching, not found…). */
+  status?: string;
   /** 0..1: how much of the current line has been sung (for karaoke highlighting). */
   progress?: number;
   /** Words of the current line with their timing inside it (optional). */
@@ -36,7 +39,6 @@ function SungLine({ text, progress, words, mode }: { text: string; progress: num
 
 /**
  * The lyrics card itself: used by the floating window and by the style editor preview.
- * `animKey` changes when the current line changes (small slide-in animation).
  */
 export function LyricCard({
   style: s,
@@ -44,7 +46,6 @@ export function LyricCard({
   artist,
   cover,
   lines,
-  animKey,
   dragRegion = false,
 }: {
   style: LyricStyle;
@@ -67,27 +68,40 @@ export function LyricCard({
   } as CSSProperties;
   const drag = dragRegion ? { "data-tauri-drag-region": true } : {};
   const n = Math.max(1, s.lines);
+  const sing = s.karaoke !== "none";
+  const texts = lines.texts.length ? lines.texts : [lines.status || "♪"];
+  const index = Math.max(0, Math.min(texts.length - 1, lines.index));
+  const k = Math.max(0, Math.floor((n - 1) / 2)); // neighbours above/below in "focus"
 
-  let before: string[] = [];
-  let after: string[] = [];
-  if (s.layout === "card") {
-    after = lines.after.slice(0, n - 1);
-  } else {
-    const k = Math.max(0, Math.floor((n - 1) / 2));
-    before = lines.before.slice(-k);
-    after = lines.after.slice(0, n - 1 - before.length);
-  }
-  const cls = [
-    "lc",
-    `lc-${s.layout}`,
-    `lc-bg-${s.bg}`,
-    s.blur ? "lc-blur" : "",
-    s.glow ? "lc-glow" : "",
-    s.vignette ? "lc-vignette" : "",
-    s.align === "center" ? "lc-center" : "",
-    s.karaoke !== "none" ? `lc-k lc-k-${s.karaoke}` : "",
-  ].join(" ");
-  const sing = s.karaoke !== "none" && lines.current.trim() && lines.current !== "♪";
+  // one long ribbon of lines that slides smoothly to the current line
+  const view = useRef<HTMLDivElement>(null);
+  const items = useRef(new Map<number, HTMLParagraphElement>());
+  const [shift, setShift] = useState(0);
+  const [ready, setReady] = useState(false);
+  const measure = () => {
+    const v = view.current;
+    const el = items.current.get(index);
+    if (!v || !el) return;
+    const target = s.layout === "focus" ? v.clientHeight / 2 - (el.offsetTop + el.offsetHeight / 2) : -el.offsetTop;
+    setShift(target);
+  };
+  const measureRef = useRef(measure);
+  measureRef.current = measure;
+  useLayoutEffect(measure, [index, texts.length, texts[index], s.fontSize, s.layout, s.font, s.iconSize, s.lines]);
+  useLayoutEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const ro = new ResizeObserver(() => measureRef.current());
+    ro.observe(v);
+    // the first position is set without animation
+    const r = requestAnimationFrame(() => setReady(true));
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(r);
+    };
+  }, []);
+  const from = Math.max(0, index - 8);
+  const to = Math.min(texts.length, index + 12);
 
   return (
     <div className={cls} style={vars} {...drag}>
@@ -117,28 +131,50 @@ export function LyricCard({
           </div>
         </div>
       )}
-      <div key={`l${animKey ?? ""}`} className={`lc-lines lc-anim-${s.anim}`} {...drag}>
-        {before.map((l, i) => (
-          <p key={`b${i}`} className="lc-side" {...drag}>
-            {l || "♪"}
-          </p>
-        ))}
-        <p className="lc-cur lc-now" {...drag}>
-          {sing ? <SungLine text={lines.current} progress={lines.progress ?? 0} words={lines.words} mode={s.karaoke} /> : lines.current || "♪"}
-        </p>
-        {after.map((l, i) => (
-          <p key={`a${i}`} className={s.layout === "card" ? "lc-cur lc-more" : "lc-side"} {...drag}>
-            {l || "♪"}
-          </p>
-        ))}
+      <div ref={view} className={`lc-lines lc-anim-${s.anim}`} {...drag}>
+        <div className={`lc-track ${ready ? "" : "lc-instant"}`} style={{ transform: `translateY(${shift}px)` }} {...drag}>
+          {texts.slice(from, to).map((t, j) => {
+            const i = from + j;
+            const d = i - index;
+            const visible = s.layout === "focus" ? Math.abs(d) <= k : d >= 0 && d < n;
+            const cls = [
+              "lc-line",
+              d === 0 ? "lc-active" : "lc-side",
+              d < 0 ? "lc-past" : d > 0 ? "lc-future" : "",
+              visible ? "" : "lc-hidden",
+            ].join(" ");
+            return (
+              <p
+                key={i}
+                ref={(el) => {
+                  if (el) items.current.set(i, el);
+                  else items.current.delete(i);
+                }}
+                className={cls}
+                {...drag}
+              >
+                {d === 0 && sing && t.trim() && t !== "♪" && lines.texts.length ? (
+                  <SungLine text={t} progress={lines.progress ?? 0} words={lines.words} mode={s.karaoke} />
+                ) : (
+                  t || "♪"
+                )}
+              </p>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 }
 
 /** Invented sample text for previews. */
-export const SAMPLE_LINES: LyricLines = {
-  before: ["Город засыпает под шум дождя", "Я снова один на краю окна"],
-  current: "Здесь будет текст песни — строка за строкой",
-  after: ["Слова загораются в такт музыке", "Следующая строка уже на подходе", "И музыка снова ведёт за собой", "Пока не закончится песня"],
-};
+export const SAMPLE_TEXTS = [
+  "Город засыпает под шум дождя",
+  "Я снова один на краю окна",
+  "Здесь будет текст песни — строка за строкой",
+  "Слова загораются в такт музыке",
+  "Следующая строка уже на подходе",
+  "И музыка снова ведёт за собой",
+  "Пока не закончится песня",
+];
+export const SAMPLE_LINES: LyricLines = { texts: SAMPLE_TEXTS, index: 2 };

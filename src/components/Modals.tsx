@@ -21,7 +21,7 @@ import {
   type LyricStyle,
 } from "../lib/lyricStyle";
 import { openLyricsOverlay } from "../lib/integrations";
-import { LyricCard, SAMPLE_LINES, type LyricLines } from "./LyricCard";
+import { LyricCard, SAMPLE_LINES, SAMPLE_TEXTS, type LyricLines } from "./LyricCard";
 import { genreCounts, genreOf, useGenres } from "../store/genres";
 import { usePlayer } from "../store/player";
 import { matchAll } from "../lib/importer";
@@ -615,7 +615,7 @@ function LyricStyleModal() {
   const sample = { title: track?.title, artist: track?.artist, cover: track?.cover };
 
   // live preview: sample lines change every few seconds and get "sung"
-  const all = [...SAMPLE_LINES.before, SAMPLE_LINES.current, ...SAMPLE_LINES.after];
+  const all = SAMPLE_TEXTS;
   const [tick, setTick] = useState({ i: 2, p: 0 });
   useEffect(() => {
     const LINE = 3200;
@@ -634,18 +634,13 @@ function LyricStyleModal() {
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, []);
-  const live: LyricLines = {
-    before: all.slice(Math.max(0, tick.i - 3), tick.i),
-    current: all[tick.i],
-    after: [...all.slice(tick.i + 1), ...all].slice(0, 6),
-    progress: tick.p,
-  };
+  const live: LyricLines = { texts: all, index: tick.i, progress: tick.p };
 
   return (
     <Shell title="Стиль текста поверх окон" wide>
       <div className="ls-preview">
         <div className="ls-preview-box" style={{ width: Math.min(st.width, 520), height: Math.min(st.height, 380) }}>
-          <LyricCard style={st} {...sample} lines={live} animKey={tick.i} />
+          <LyricCard key={st.layout} style={st} {...sample} lines={live} />
         </div>
       </div>
 

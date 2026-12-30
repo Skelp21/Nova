@@ -576,38 +576,42 @@ body.lyr #root { height: 100vh; }
 .lc-meta { min-width: 0; text-align: left; }
 .lc-title { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-sub { font-size: 13px; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lc-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
-.lc-focus .lc-lines { justify-content: center; gap: 12px; }
-.lc-card .lc-lines { justify-content: flex-start; gap: 2px; }
-.lc-lines p { margin: 0; line-height: 1.18; overflow-wrap: anywhere; }
-.lc-cur { font-size: var(--lc-size); font-weight: 800; letter-spacing: -0.01em; }
-.lc-side { font-size: calc(var(--lc-size) * 0.72); font-weight: 700; opacity: 0.45; transition: filter 0.3s, opacity 0.3s; }
-.lc-blur .lc-side { filter: blur(3px); opacity: 0.55; }
-.lc-glow p { text-shadow: 0 0 calc(var(--lc-size) * 0.35) color-mix(in srgb, var(--lc-fg) 55%, transparent), 0 0 2px color-mix(in srgb, var(--lc-fg) 40%, transparent); }
-.lc-glow.lc-bg-color { filter: saturate(1.15); }
-/* next line comes in */
-.lc-anim-slide .lc-now { animation: lc-slide 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.lc-anim-scroll { animation: lc-scroll 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.lc-anim-fade .lc-now { animation: lc-fade 0.45s ease-out; }
-.lc-anim-zoom .lc-now { animation: lc-zoom 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: var(--lc-origin, left) center; }
-.lc-center .lc-anim-zoom .lc-now { --lc-origin: center; }
-.lc-anim-blur .lc-now { animation: lc-unblur 0.5s ease-out; }
-@keyframes lc-slide { from { opacity: 0; transform: translateY(0.55em); } to { opacity: 1; transform: none; } }
-@keyframes lc-scroll { from { transform: translateY(calc(var(--lc-size) * 1.05)); opacity: 0.6; } to { transform: none; opacity: 1; } }
-@keyframes lc-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes lc-zoom { from { opacity: 0.2; transform: scale(0.86); } to { opacity: 1; transform: none; } }
-@keyframes lc-unblur { from { opacity: 0.3; filter: blur(10px); } to { opacity: 1; filter: none; } }
+/* a ribbon of lines that glides to the current one */
+.lc-lines { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.lc-focus .lc-lines { -webkit-mask-image: linear-gradient(transparent 0, #000 14%, #000 86%, transparent 100%); mask-image: linear-gradient(transparent 0, #000 14%, #000 86%, transparent 100%); }
+.lc-track { position: relative; will-change: transform; transition: transform 0.85s cubic-bezier(0.22, 0.9, 0.24, 1); }
+.lc-line {
+  margin: 0 0 0.32em; font-size: var(--lc-size); font-weight: 800; line-height: 1.18; letter-spacing: -0.01em;
+  overflow-wrap: anywhere; transform-origin: var(--lc-origin, left) center;
+  transition: opacity 0.7s ease, filter 0.7s ease, transform 0.85s cubic-bezier(0.22, 0.9, 0.24, 1), color 0.5s ease;
+}
+.lc-center .lc-line { --lc-origin: center; }
+.lc-card .lc-line { margin-bottom: 0.08em; }
+.lc-side { opacity: 0.38; }
+.lc-focus .lc-side { transform: scale(0.9); }
+.lc-blur .lc-side { filter: blur(2.6px); }
+.lc-card .lc-future { opacity: 1; }
+.lc-card.lc-k .lc-future { opacity: 0.5; }
+.lc-hidden { opacity: 0 !important; }
+.lc-instant, .lc-instant .lc-line { transition: none !important; }
+/* styles of the change */
+.lc-anim-zoom .lc-side { transform: scale(0.8); }
+.lc-anim-blur .lc-side { filter: blur(6px); opacity: 0.3; }
+.lc-anim-fade .lc-track, .lc-anim-fade .lc-line { transition-duration: 1.2s; }
+.lc-anim-slide .lc-track { transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1); transition-duration: 1s; }
+.lc-anim-scroll .lc-track { transition-timing-function: cubic-bezier(0.45, 0.05, 0.25, 1); }
+.lc-anim-none .lc-track, .lc-anim-none .lc-line { transition: none !important; }
 
 /* karaoke: words light up when they are sung */
-.lc-w { display: inline; transition: color 0.18s, opacity 0.18s, text-shadow 0.25s; }
+.lc-w { display: inline; transition: color 0.35s ease, opacity 0.35s ease, text-shadow 0.45s ease; }
 .lc-k-words .lc-w-todo, .lc-k-bounce .lc-w-todo, .lc-k-glow .lc-w-todo { opacity: 0.38; }
 .lc-k-words .lc-w-now, .lc-k-words .lc-w-done { color: var(--lc-hi); }
 .lc-k-fill .lc-w {
   color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(90deg, var(--lc-hi) 0, var(--lc-hi) var(--w, 0%), color-mix(in srgb, var(--lc-fg) 38%, transparent) var(--w, 0%));
+  background-image: linear-gradient(90deg, var(--lc-hi) 0, var(--lc-hi) calc(var(--w, 0%) - 4%), color-mix(in srgb, var(--lc-fg) 38%, transparent) calc(var(--w, 0%) + 8%));
 }
-.lc-k-fill .lc-w-done { --w: 100%; }
-.lc-k-bounce .lc-w { display: inline-block; white-space: pre; transition: transform 0.18s, color 0.18s, opacity 0.18s; }
+.lc-k-fill .lc-w-done { --w: 110%; }
+.lc-k-bounce .lc-w { display: inline-block; white-space: pre; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.3s, opacity 0.3s; }
 .lc-k-bounce .lc-w-now { color: var(--lc-hi); transform: translateY(-0.16em) scale(1.06); }
 .lc-k-bounce .lc-w-done { color: var(--lc-hi); }
 .lc-k-glow .lc-w-now { color: var(--lc-hi); text-shadow: 0 0 0.45em var(--lc-hi), 0 0 0.12em var(--lc-hi); }
