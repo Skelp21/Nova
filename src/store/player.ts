@@ -457,8 +457,31 @@ export function bindEngine() {
   });
   on("play", () => usePlayer.setState({ playing: true }));
   on("pause", () => usePlayer.setState({ playing: false }));
-  on("waiting", () => usePlayer.setState({ loading: true }));
+  // A song that gets stuck in its last seconds (the server is slow to send the
+  // tail of the file) never fires "ended" — that was the long "loading" after a
+  // song. If playback stalls this close to the end, move on to the next track.
+  let endGuard: ReturnType<typeof setTimeout> | undefined;
+  const left = () => {
+    const d = isFinite(el().duration) && el().duration > 0 ? el().duration : usePlayer.getState().duration;
+    return d > 0 ? d - el().currentTime : Infinity;
+  };
+  const armEndGuard = () => {
+    clearTimeout(endGuard);
+    if (left() > 3) return;
+    const at = el().currentTime;
+    const deck = el();
+    endGuard = setTimeout(() => {
+      if (deck !== el() || deck.paused) return;
+      if (deck.currentTime - at < 0.25 && left() <= 3) usePlayer.getState().next(true);
+    }, 1200);
+  };
+  on("waiting", () => {
+    usePlayer.setState({ loading: true });
+    armEndGuard();
+  });
+  on("stalled", armEndGuard);
   on("playing", () => {
+    clearTimeout(endGuard);
     clearTimeout(startTimer);
     failStreak = 0;
     usePlayer.setState({ loading: false, playing: true });
@@ -467,7 +490,10 @@ export function bindEngine() {
     prefetchNext();
   });
   on("canplay", () => usePlayer.setState({ loading: false }));
-  on("ended", () => usePlayer.getState().next(true));
+  on("ended", () => {
+    clearTimeout(endGuard);
+    usePlayer.getState().next(true);
+  });
   on("error", () => {
     const t = usePlayer.getState().current();
     if (!t || !el().src) return;

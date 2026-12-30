@@ -103,9 +103,17 @@ Function yarvi_cut_quote
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
-  ; old app may still be running
-  nsExec::Exec 'taskkill /F /IM nota.exe'
+  ; Close every running copy (any version, any folder, old name "Nota" too),
+  ; with its child processes (yt-dlp, mini player), so files can be replaced
+  ; and no "close the app" question is shown.
+  DetailPrint "Закрываю запущенный Yarvi..."
+  nsExec::Exec 'taskkill /F /T /IM yarvi.exe'
   Pop $0
+  nsExec::Exec 'taskkill /F /T /IM nota.exe'
+  Pop $0
+  nsExec::Exec 'taskkill /F /T /IM "${MAINBINARYNAME}.exe"'
+  Pop $0
+  Sleep 800
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
