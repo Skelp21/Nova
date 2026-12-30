@@ -102,6 +102,16 @@ export function LyricCard({
   }, []);
   const from = Math.max(0, index - 8);
   const to = Math.min(texts.length, index + 12);
+  const cls = [
+    "lc",
+    `lc-${s.layout}`,
+    `lc-bg-${s.bg}`,
+    s.blur ? "lc-blur" : "",
+    s.glow ? "lc-glow" : "",
+    s.vignette ? "lc-vignette" : "",
+    s.align === "center" ? "lc-center" : "",
+    sing ? `lc-k lc-k-${s.karaoke}` : "",
+  ].join(" ");
 
   return (
     <div className={cls} style={vars} {...drag}>
