@@ -171,11 +171,40 @@ async fn full_tracks(items: &[Value]) -> Result<Vec<Track>, String> {
 
 /// Imports a SoundCloud link: playlist/album/set, a user's likes
 /// (soundcloud.com/<user> or …/likes) or a single track.
-pub async fn import(link: &str) -> Result<(String, Vec<Track>), String> {
-    let url = link.trim().split('?').next().unwrap_or("").trim_end_matches('/').to_string();
-    if !url.contains("soundcloud.com/") {
-        return Err("Нужна ссылка на soundcloud.com".into());
+/// Turns whatever the phone app shares into a canonical "https://soundcloud.com/..." link:
+/// - pulls the URL out of share text ("Listen to X on #SoundCloud https://on.soundcloud.com/abc");
+/// - follows short links (on.soundcloud.com, soundcloud.app.goo.gl);
+/// - m.soundcloud.com / www. -> soundcloud.com, drops ?si=…&utm_… and trailing "/".
+async fn canonical_link(text: &str) -> Result<String, String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"(?i)(https?://)?([a-z0-9.-]*soundcloud\.(com|app\.goo\.gl)/[^\s<>\"']*)").unwrap());
+    let caps = re.captures(text).ok_or("Нужна ссылка на SoundCloud (плейлист, альбом, лайки или трек)")?;
+    let mut url = format!("https://{}", &caps[2]);
+    let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_lowercase)).unwrap_or_default();
+    if host == "on.soundcloud.com" || host.ends_with("app.goo.gl") {
+        // short link: let the server redirect us to the real page
+        let r = crate::http::client()
+            .get(&url)
+            .send()
+            .await
+            .map_err(|_| "SoundCloud: короткая ссылка не открылась".to_string())?;
+        url = r.url().to_string();
     }
+    let mut u = url::Url::parse(&url).map_err(|_| "SoundCloud: неверная ссылка".to_string())?;
+    let h = u.host_str().unwrap_or("").to_lowercase();
+    if h == "m.soundcloud.com" || h == "www.soundcloud.com" || h == "mobi.soundcloud.com" {
+        let _ = u.set_host(Some("soundcloud.com"));
+    }
+    if u.host_str() != Some("soundcloud.com") {
+        return Err("SoundCloud: ссылка ведёт не на soundcloud.com".into());
+    }
+    u.set_query(None);
+    u.set_fragment(None);
+    Ok(u.to_string().trim_end_matches('/').to_string())
+}
+
+pub async fn import(link: &str) -> Result<(String, Vec<Track>), String> {
+    let url = canonical_link(link).await?;
     let likes = url.ends_with("/likes");
     let resolve_url = if likes { url.trim_end_matches("/likes").to_string() } else { url.clone() };
     let obj = get_json(&format!("/resolve?url={}", urlencoding::encode(&resolve_url)))
