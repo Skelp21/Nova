@@ -52,6 +52,17 @@ class AudioEngine {
     this.decks = [make(), make()];
   }
 
+  /**
+   * How much later the sound actually reaches the speakers than el.currentTime says
+   * (Web Audio buffers + the system output). Lyrics subtract it to match the voice.
+   */
+  outputLatency(): number {
+    const c = this.ctx as (AudioContext & { outputLatency?: number }) | null;
+    if (!c) return 0;
+    const v = (c.baseLatency || 0) + (c.outputLatency || 0);
+    return isFinite(v) && v > 0 && v < 1.5 ? v : 0;
+  }
+
   /** The deck that is playing now (changes when a preloaded track starts). */
   get el(): HTMLAudioElement {
     return this.decks[this.active];

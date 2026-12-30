@@ -185,7 +185,7 @@ function lyricsOverlaySync() {
     const el = engine.el;
     const moving = s.playing && !s.loading && !el.paused && el.readyState >= 3;
     const dur = isFinite(el.duration) && el.duration > 0 ? el.duration : s.duration;
-    const state: LyricsState = { track: t, playing: moving, position: el.currentTime || s.position, duration: dur, rate: el.playbackRate || 1 };
+    const state: LyricsState = { track: t, playing: moving, position: Math.max(0, (el.currentTime || s.position) - engine.outputLatency()), duration: dur, rate: el.playbackRate || 1 };
     // the window runs its own clock between updates: resend on track/play/pause/buffering
     // changes and every second, so it never drifts
     const key = `${t?.id}|${state.playing}|${Math.floor(state.position)}|${Math.round(dur)}|${state.rate}`;

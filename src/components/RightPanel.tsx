@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, Loader2, Palette, Pict
 import { fmtOffset, getOffset, setOffset } from "../lib/lyricOffset";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../lib/api";
+import { engine } from "../lib/audio";
 import { openLyricsOverlay } from "../lib/integrations";
 import { isMobile } from "../lib/platform";
 import { fmtTime } from "../lib/format";
@@ -117,7 +118,7 @@ export function LyricsView() {
   }, [track?.id]);
 
   const lines = useMemo(() => (data?.synced ? parseLrc(data.synced) : []), [data]);
-  const active = lines.length ? activeIndex(lines, position - offset) : -1;
+  const active = lines.length ? activeIndex(lines, position - engine.outputLatency() - offset) : -1;
 
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>(`[data-i="${active}"]`);
