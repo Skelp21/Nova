@@ -141,13 +141,13 @@ struct Output {
     transcription: Vec<Segment>,
 }
 
-async fn run(cli: &Path, model: &Path, wav: &Path, out: &Path, prompt: &str, dtw: bool, app: &AppHandle) -> Result<(), String> {
+async fn run(cli: &Path, model: &Path, wav: &Path, out: &Path, prompt: &str, lang: &str, dtw: bool, app: &AppHandle) -> Result<(), String> {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let threads = (threads / 2).clamp(1, 4); // leave CPU for the music and games
     let mut cmd = tokio::process::Command::new(cli);
     cmd.current_dir(cli.parent().unwrap_or(Path::new(".")));
     cmd.arg("-m").arg(model).arg("-f").arg(wav);
-    cmd.args(["-l", "auto", "-t", &threads.to_string(), "-ml", "1", "-sow", "-ojf", "-np", "-pp"]);
+    cmd.args(["-l", lang, "-t", &threads.to_string(), "-ml", "1", "-sow", "-ojf", "-np", "-pp"]);
     cmd.arg("-of").arg(out);
     if !prompt.is_empty() {
         cmd.arg("--prompt").arg(prompt);
@@ -186,7 +186,7 @@ async fn run(cli: &Path, model: &Path, wav: &Path, out: &Path, prompt: &str, dtw
 
 /// `pcm`: 16 kHz mono 16-bit little-endian samples. `prompt`: start of the lyrics
 /// (helps the model to hear the right words).
-pub async fn transcribe(app: AppHandle, pcm: Vec<u8>, prompt: String) -> Result<Vec<Word>, String> {
+pub async fn transcribe(app: AppHandle, pcm: Vec<u8>, prompt: String, lang: String) -> Result<Vec<Word>, String> {
     let (cli, model) = ensure(&app).await?;
     emit(&app, "listen", 0.0);
     let d = dir()?;
@@ -198,10 +198,10 @@ pub async fn transcribe(app: AppHandle, pcm: Vec<u8>, prompt: String) -> Result<
     tokio::fs::write(&wav, &file).await.map_err(err)?;
     drop(file);
     let prompt: String = prompt.chars().take(220).collect();
-    let mut res = run(&cli, &model, &wav, &out, &prompt, true, &app).await;
+    let mut res = run(&cli, &model, &wav, &out, &prompt, &lang, true, &app).await;
     if res.is_err() {
         // older/newer builds without DTW timestamps for this model: plain timestamps
-        res = run(&cli, &model, &wav, &out, &prompt, false, &app).await;
+        res = run(&cli, &model, &wav, &out, &prompt, &lang, false, &app).await;
     }
     let _ = tokio::fs::remove_file(&wav).await;
     res?;

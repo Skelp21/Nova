@@ -12,7 +12,7 @@ import { isMobile } from "./platform";
 import type { Track } from "./types";
 
 const ON_KEY = "nota-precise-sync";
-const CACHE_PREFIX = "nota-aligned:";
+const CACHE_PREFIX = "nota-aligned2:";
 const INDEX_KEY = "nota-aligned-index";
 
 export const preciseAvailable = !isMobile;
@@ -88,6 +88,8 @@ const norm = (w: string) =>
   w
     .toLowerCase()
     .replace(/ё/g, "е")
+    .replace(/[’‘`]/g, "'")
+    .replace(/in'$/, "ing")
     .replace(/[^\p{L}\p{N}]+/gu, "");
 
 function similarity(a: string, b: string): number {
@@ -185,7 +187,9 @@ function align(lyricLines: { text: string; time?: number }[], heard: HeardWord[]
     else j--;
   }
   const quality = matched / n;
-  if (quality < 0.2) return null;
+  // with synced lyrics a weak match does more harm than good
+  const hasSynced = lyricLines.some((l) => l.time != null);
+  if (quality < (hasSynced ? 0.35 : 0.2)) return null;
 
   // keep times increasing; fill unmatched words by spreading them between known ones
   let last = -1;
@@ -234,10 +238,18 @@ function align(lyricLines: { text: string; time?: number }[], heard: HeardWord[]
       return;
     }
     const heardShare = ks.filter((k) => time[k] != null).length / ks.length;
-    if (heardShare >= 0.4 || l.time == null) {
-      lines.push({ time: filled[ks[0]], text: l.text, words: ks.map((k) => ({ time: filled[k], text: L[k].raw })) });
+    const start = filled[ks[0]];
+    const expected = l.time != null ? l.time + medianOffset : null;
+    // the synced lyrics are usually right to ~1 s: a line the model put far away from
+    // them was misheard — keep the synced time and only shift its words along
+    const trusted = expected == null || Math.abs(start - expected) <= 1.8;
+    if ((heardShare >= 0.5 || l.time == null) && trusted) {
+      lines.push({ time: start, text: l.text, words: ks.map((k) => ({ time: filled[k], text: L[k].raw })) });
+    } else if (expected != null && heardShare >= 0.5) {
+      const d = expected - start;
+      lines.push({ time: expected, text: l.text, words: ks.map((k) => ({ time: filled[k] + d, text: L[k].raw })) });
     } else {
-      lines.push({ time: l.time + medianOffset, text: l.text });
+      lines.push({ time: expected ?? start, text: l.text });
     }
   });
   lines.sort((a, b) => a.time - b.time);
@@ -456,13 +468,20 @@ async function process(track: Track) {
     plog(`звук: ${stream.kind === "hls" ? "HLS-плейлист" : "файл"}`);
     const pcm = await decodeTo16k(stream.url, stream.kind === "hls", (p) => set("decode", p));
     plog(`звук разобран: ${(pcm.length / 32000).toFixed(0)} с`);
+    // tell the model the language: auto-detection on songs often guesses wrong
+    // (an English song "heard" as Russian gives nonsense words)
+    const all = lyricLines.map((l) => l.text).join(" ");
+    const cyr = (all.match(/[а-яё]/gi) ?? []).length;
+    const lat = (all.match(/[a-z]/gi) ?? []).length;
+    const lang = cyr > lat * 1.5 ? "ru" : lat > cyr * 1.5 ? "en" : "auto";
+    plog(`язык: ${lang}`);
     const prompt = lyricLines
       .slice(0, 6)
       .map((l) => l.text)
       .join(" ");
     set("listen");
     plog("запускаю распознавание");
-    const heard = await invoke<HeardWord[]>("align_audio", pcm, { headers: { "x-prompt": encodeURIComponent(prompt) } });
+    const heard = await invoke<HeardWord[]>("align_audio", pcm, { headers: { "x-prompt": encodeURIComponent(prompt), "x-lang": lang } });
     plog(`нейросеть услышала слов: ${heard.length}`);
     const res = align(lyricLines, heard, pcm.length / 32000);
     if (!res) throw new Error("не удалось сопоставить голос с текстом");

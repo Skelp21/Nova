@@ -74,7 +74,14 @@ async fn align_audio(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result
         .and_then(|v| v.to_str().ok())
         .and_then(|v| urlencoding::decode(v).ok().map(|c| c.into_owned()))
         .unwrap_or_default();
-    align::transcribe(app, pcm, prompt).await
+    let lang = request
+        .headers()
+        .get("x-lang")
+        .and_then(|v| v.to_str().ok())
+        .filter(|l| matches!(*l, "ru" | "en" | "auto"))
+        .unwrap_or("auto")
+        .to_string();
+    align::transcribe(app, pcm, prompt, lang).await
 }
 
 #[cfg(mobile)]
