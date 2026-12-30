@@ -402,6 +402,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(yt_plugin())
         .setup(|app| {
+            // Started by Windows at login ("Start with Windows"): stay in the background.
+            #[cfg(desktop)]
+            if std::env::args().any(|a| a == "--autostart") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
             let config = app.path().app_config_dir()?;
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;

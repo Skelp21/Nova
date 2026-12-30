@@ -27,10 +27,6 @@ jobs:
           workspaces: src-tauri
       - run: npm install
       - run: npx tauri build
-      - name: Show generated NSIS script (debug)
-        if: always()
-        shell: bash
-        run: grep -n "" src-tauri/target/release/nsis/x64/installer.nsi || true
       - uses: actions/upload-artifact@v4
         with:
           name: Yarvi-Windows
