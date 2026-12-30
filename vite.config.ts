@@ -20,6 +20,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         miniplayer: resolve(__dirname, "miniplayer.html"),
+        lyrics: resolve(__dirname, "lyrics.html"),
       },
     },
   },

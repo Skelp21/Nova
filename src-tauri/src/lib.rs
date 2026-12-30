@@ -352,6 +352,37 @@ async fn open_miniplayer(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_lyrics_overlay(_app: AppHandle) -> Result<(), String> {
+    Err("Текст поверх окон есть только на ПК".into())
+}
+
+/// Floating, always-on-top lyrics window (karaoke style), movable and resizable.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_lyrics_overlay(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("lyrics") {
+        let _ = w.set_ignore_cursor_events(false);
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "lyrics", WebviewUrl::App("lyrics.html".into()))
+        .title("Yarvi — текст песни")
+        .inner_size(620.0, 190.0)
+        .min_inner_size(280.0, 110.0)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()
+        .map_err(err)?;
+    Ok(())
+}
+
 /// Registers the Android NewPipe plugin (no-op elsewhere).
 fn yt_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     #[cfg(target_os = "android")]
@@ -414,7 +445,8 @@ pub fn run() {
             delete_file,
             discord_set,
             discord_clear,
-            open_miniplayer
+            open_miniplayer,
+            open_lyrics_overlay
         ])
         .run(tauri::generate_context!())
         .expect("error while running Yarvi");

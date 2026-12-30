@@ -1,11 +1,13 @@
-import { ArrowDown, ArrowUp, Loader2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, PictureInPicture2, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../lib/api";
+import { api, errText } from "../lib/api";
+import { openLyricsOverlay } from "../lib/integrations";
+import { isMobile } from "../lib/platform";
 import { fmtTime } from "../lib/format";
 import { activeIndex, parseLrc } from "../lib/lrc";
 import type { Lyrics } from "../lib/types";
 import { usePlayer } from "../store/player";
-import { useUi } from "../store/ui";
+import { toast, useUi } from "../store/ui";
 import { Cover } from "./Cover";
 
 export function Queue() {
@@ -152,6 +154,15 @@ export function RightPanel() {
             Текст
           </button>
         </div>
+        {panel === "lyrics" && !isMobile && (
+          <button
+            className="icon-btn small"
+            title="Текст поверх всех окон (повторное нажатие открепит окно)"
+            onClick={() => openLyricsOverlay().catch((e) => toast(errText(e), "error"))}
+          >
+            <PictureInPicture2 size={16} />
+          </button>
+        )}
         <button className="icon-btn small" onClick={() => setPanel(null)}>
           <X size={16} />
         </button>

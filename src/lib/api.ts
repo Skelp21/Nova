@@ -53,6 +53,7 @@ export const api = {
   discordClear: () => invoke<void>("discord_clear"),
 
   openMiniplayer: () => invoke<void>("open_miniplayer"),
+  openLyricsOverlay: () => invoke<void>("open_lyrics_overlay"),
 };
 
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));

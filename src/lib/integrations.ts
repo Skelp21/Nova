@@ -164,10 +164,62 @@ function downloadProgress() {
   });
 }
 
+export interface LyricsState {
+  track: Track | null;
+  playing: boolean;
+  position: number;
+  duration: number;
+}
+
+/** Feeds the floating lyrics window (only while it is open). */
+function lyricsOverlaySync() {
+  let open = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = "";
+  const send = (force = false) => {
+    if (!open) return;
+    const s = usePlayer.getState();
+    const t = s.current() ?? null;
+    const state: LyricsState = { track: t, playing: s.playing, position: engine.el.currentTime || s.position, duration: s.duration };
+    // the window runs its own clock: resend on track/play/pause changes and every ~2 s
+    const key = `${t?.id}|${state.playing}|${Math.floor(state.position / 2)}|${state.duration}`;
+    if (!force && key === last) return;
+    last = key;
+    emit("lyr:state", state).catch(() => {});
+  };
+  const schedule = () => {
+    if (!open || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      send();
+    }, 250);
+  };
+  usePlayer.subscribe((n, p) => {
+    // seeking: jump straight away
+    if (open && Math.abs(n.position - p.position) > 2) return send(true);
+    schedule();
+  });
+  listen("lyr:ready", () => {
+    open = true;
+    last = "";
+    send(true);
+  });
+  listen("lyr:bye", () => {
+    open = false;
+  });
+}
+
+/** Opens the always-on-top lyrics window (or unlocks it if it was locked). */
+export async function openLyricsOverlay() {
+  await api.openLyricsOverlay();
+  await emit("lyr:unlock").catch(() => {});
+}
+
 export function initIntegrations() {
   mediaSession();
   discordPresence();
   miniplayerSync();
+  lyricsOverlaySync();
   keyboard();
   downloadProgress();
 }

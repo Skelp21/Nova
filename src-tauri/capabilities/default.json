@@ -1,8 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window and miniplayer",
-  "windows": ["main", "miniplayer"],
+  "description": "Main window, miniplayer and lyrics overlay",
+  "windows": [
+    "lyrics",
+    "main",
+    "miniplayer"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -13,6 +17,8 @@
     "core:window:allow-set-focus",
     "core:window:allow-show",
     "dialog:default",
-    "opener:default"
+    "opener:default",
+    "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-start-resize-dragging"
   ]
 }
