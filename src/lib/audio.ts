@@ -130,6 +130,22 @@ class AudioEngine {
     d.playbackRate = this.rate;
     d.src = stream.url;
     d.load();
+    // Phones (Android WebView, iOS) ignore preload until the element has played once,
+    // so the idle deck stayed empty and the next song started from zero. Start it muted
+    // for a moment and pause: from then on the phone really buffers it.
+    d.muted = true;
+    d.play()
+      .then(() => {
+        setTimeout(() => {
+          if (d === this.idle) {
+            d.pause();
+            d.currentTime = 0;
+          }
+        }, 60);
+      })
+      .catch(() => {
+        /* not allowed: plain preload is still there */
+      });
   }
 
   /** True if the idle deck holds this stream and it hasn't failed. */
@@ -138,6 +154,7 @@ class AudioEngine {
   }
 
   dropPreload() {
+    this.idle.muted = false;
     if (!this.preloadedKey) return;
     this.preloadedKey = "";
     AudioEngine.clear(this.idle);
@@ -151,7 +168,8 @@ class AudioEngine {
       const old = this.el;
       this.active = 1 - this.active;
       this.preloadedKey = "";
-      this.el.currentTime = 0;
+      this.el.muted = false;
+      if (this.el.currentTime > 0.05) this.el.currentTime = 0;
       AudioEngine.clear(old);
       this.applyVolume();
       return;

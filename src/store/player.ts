@@ -3,6 +3,7 @@ import { api, errText } from "../lib/api";
 import { engine } from "../lib/audio";
 import { smartShuffle } from "../lib/shuffle";
 import { requestPrecise } from "../lib/preciseSync";
+import { isMobile } from "../lib/platform";
 import { sourceName, type Source, type StreamInfo, type Track } from "../lib/types";
 import { best } from "../lib/importer";
 import { useLibrary } from "./library";
@@ -432,7 +433,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0, fresh = false) {
  * 2) ~40 s before the end, the idle audio deck starts buffering the audio itself,
  *    so when the song ends the next one starts right away.
  */
-const PRELOAD_BEFORE_END = 40; // seconds
+const PRELOAD_BEFORE_END = isMobile ? 75 : 40; // seconds (phones: slower networks)
 let prefetchedId = "";
 let preloadedId = "";
 let nextStream: { id: string; stream: StreamInfo } | null = null;
