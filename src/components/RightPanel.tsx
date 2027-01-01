@@ -103,6 +103,7 @@ export function LyricsView() {
     return () => window.removeEventListener("lyr-aligned", on);
   }, [track?.id]);
   const precise = usePrecise();
+  const [showLog, setShowLog] = useState(false);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -148,7 +149,6 @@ export function LyricsView() {
     listen: "Слушаю голос…",
   };
   const mine = precise.trackId === track?.id;
-  const [showLog, setShowLog] = useState(false);
   const preciseRow = preciseAvailable && (
     <>
     <div className="lyr-sync" onDoubleClick={() => setShowLog((v) => !v)} title="Двойной клик — журнал">

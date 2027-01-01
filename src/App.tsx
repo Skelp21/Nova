@@ -16,6 +16,7 @@ import { SettingsPage } from "./pages/Settings";
 import { usePlayer } from "./store/player";
 import { applyTheme, useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 function Page() {
   const route = useUi((s) => s.route);
@@ -64,13 +65,13 @@ export function App() {
         <Backdrop />
         <MobileHeader />
         <main className="content">
-          <Page />
+          <ErrorBoundary name="page"><Page /></ErrorBoundary>
         </main>
         <MiniBar />
         <MobileNav />
         <NowPlaying />
         <ContextMenu />
-        <Modals />
+        <ErrorBoundary name="modal"><Modals /></ErrorBoundary>
         <Toasts />
       </div>
     );
@@ -83,14 +84,14 @@ export function App() {
         <TitleBar />
         <div className="main-row">
           <main className="content">
-            <Page />
+            <ErrorBoundary name="page"><Page /></ErrorBoundary>
           </main>
-          <RightPanel />
+          <ErrorBoundary name="panel"><RightPanel /></ErrorBoundary>
         </div>
       </div>
       <PlayerBar />
       <ContextMenu />
-      <Modals />
+      <ErrorBoundary name="modal"><Modals /></ErrorBoundary>
       <Toasts />
     </div>
   );

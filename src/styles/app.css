@@ -639,3 +639,6 @@ body.lyr #root { height: 100vh; }
 .lyr-sync-val { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; cursor: default; }
 .lyr-offset { color: #fff; font-size: 11px; min-width: 44px; text-align: center; align-self: center; font-variant-numeric: tabular-nums; cursor: default; }
 .lyr-log { margin: 4px 14px; padding: 6px 8px; border-radius: 8px; background: var(--faint); font-size: 11px; line-height: 1.45; font-family: Consolas, monospace; max-height: 180px; overflow-y: auto; user-select: text; }
+.crash { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 24px; }
+.crash-title { font-weight: 700; font-size: 16px; }
+.crash-msg { max-width: 100%; overflow-wrap: anywhere; font-family: Consolas, monospace; }
